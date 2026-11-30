@@ -30,6 +30,10 @@ test('reconstrução completa gera geometria finita, cobertura inclinada e lotes
     if (o.isInstancedMesh) { instances += o.count; assert.ok(o.instanceMatrix.array.every(Number.isFinite)); }
   });
   assert.ok(meshes > 100); assert.ok(instances > 500); assert.ok(world.savedDrawCalls > 200);
+  // Lotes divididos por célula: cada um recebe sua própria esfera de recorte.
+  let batches = 0;
+  world.root.traverse(o => { if (o.name === 'lote estático' || o.name === 'superfícies estáticas combinadas') batches++; });
+  assert.ok(batches > 4, `lotes estáticos: ${batches}`);
   const floor = world.root.getObjectByName('piso'); assert.equal(floor.position.y + floor.scale.y / 2, 0);
   assert.ok(config.reconstruction.ridgeHeight > config.height);
   assert.equal(collision.blocked(config.spawn[0], config.spawn[2]), false);
@@ -51,11 +55,13 @@ test('nova planta preserva caminhos para bancada, veículo e corredor', async ()
       visited.add(k); queue.push([nx, nz]);
     }
   }
-  for (const [name, x, z] of [['bancada', 6, -0.9], ['roda', 1.96, -2.1], ['corredor', -6.3, 2], ['elevadores', 0.4, 10]]) {
+  for (const [name, x, z] of [['bancada', 6, -0.9], ['roda', 1.96, -2.1], ['corredor', -9.45, 3], ['elevadores', 0.4, 10]]) {
     assert.ok(queue.some(([cx, cz]) => Math.hypot(cx * step - x, cz * step - z) < 0.4), `Caminho até ${name}`);
   }
-  assert.equal(collision.blocked(-5.8, 1), true);
-  assert.equal(collision.blocked(2.6, 9), true);
+  const lab = config.reconstruction.lab;
+  assert.equal(collision.blocked(lab.center[0] - lab.size[0] / 2, lab.center[2]), true);
+  const [liftX, , liftZ] = config.reconstruction.lifts[0].position;
+  assert.equal(collision.blocked(liftX, liftZ), true);
 });
 
 test('poses comparativas estão dentro da sala e fora de obstáculos', () => {
@@ -140,4 +146,23 @@ test('carro elevado libera passagem e visão sob ele, preservando colisão das c
     assert.equal(collision.blocked(x, z), true);
     assert.equal(collision.lineBlocked(start, end), true);
   }
+});
+
+test('reboco branco ganha faixa pintada de contraste abaixo das janelas', () => {
+  const { world } = build();
+  const names = new Set();
+  world.root.traverse(o => { names.add(o.name); if (o.userData.sourceNames) for (const name of o.userData.sourceNames) names.add(name); });
+  for (const name of [
+    'faixa pintada oeste', 'faixa pintada leste', 'faixa pintada norte',
+    'faixa pintada empena oeste', 'faixa pintada empena leste',
+    'luva da faixa oeste', 'luva da faixa norte', 'luva da faixa empena leste',
+  ]) assert.ok(names.has(name), `peça ausente: ${name}`);
+  // A faixa e a luva precisam se distinguir do reboco, não só existir.
+  const luminance = hex => {
+    const value = parseInt(hex, 16);
+    return 0.2126 * (value >> 16 & 255) + 0.7152 * (value >> 8 & 255) + 0.0722 * (value & 255);
+  };
+  const wall = luminance(world.materials.wall.color.getHexString());
+  assert.ok(wall > luminance(world.materials.wallBand.color.getHexString()) * 1.4, 'faixa clara demais');
+  assert.ok(luminance(world.materials.wallBand.color.getHexString()) > luminance(world.materials.wallTrim.color.getHexString()) * 1.2, 'luva sem contraste');
 });

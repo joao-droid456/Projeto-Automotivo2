@@ -35,6 +35,8 @@ export function createMaterials(config) {
   return {
     floor: new THREE.MeshStandardMaterial({ color: '#ffffff', map: concrete, roughnessMap: roughness, roughness: 0.82, bumpMap: roughness, bumpScale: 0.0018 }),
     wall: new THREE.MeshStandardMaterial({ color: '#f1efeb', map: plaster, roughness: 0.94, bumpMap: plaster, bumpScale: 0.002 }),
+    wallBand: new THREE.MeshStandardMaterial({ color: '#7f8c81', map: plaster, roughness: 0.93, bumpMap: plaster, bumpScale: 0.002 }),
+    wallTrim: mat('#4b5451', 0.8),
     lowerWall: mat('#b2b3ad'), column: mat('#596269', 0.83), skirting: mat('#777369', 0.85), joint: mat('#77766c', 1),
     steel: mat('#263f3a', 0.64, 0.3), blue: mat('#32617a', 0.6, 0.25), liftBlue: mat('#216f94', 0.52, 0.32),
     green: mat('#356c51', 0.6, 0.28), roof: mat('#b7b9b4', 0.93, 0.08), roofRib: mat('#aaaead', 0.9, 0.1),

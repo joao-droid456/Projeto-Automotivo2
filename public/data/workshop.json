@@ -1,80 +1,80 @@
 {
   "name": "Oficina automotiva · reconstrução por referências",
-  "width": 20,
-  "depth": 30,
-  "height": 5.2,
+  "width": 30,
+  "depth": 45,
+  "height": 7.8,
   "eyeHeight": 1.65,
   "playerRadius": 0.3,
   "spawn": [
-    0.2,
+    0.3,
     1.65,
-    1.4
+    2.1
   ],
   "spawnYaw": 0,
   "walkSpeed": 3,
   "runSpeed": 4.5,
   "interactionDistance": 3.2,
-  "notes": "Topologia inferida por correspondências nas 16 fotografias. Medidas de trabalho estimadas; sem levantamento métrico. A ligação entre fachadas dos setores permanece uma hipótese.",
+  "notes": "Topologia inferida por correspondências nas 16 fotografias. Medidas de trabalho estimadas; sem levantamento métrico. A ligação entre fachadas dos setores permanece uma hipótese. O galpão foi ampliado em 50% mantendo as proporções originais.",
   "driving": {
     "spawn": [
-      -7.4,
-      22
+      -11.1,
+      32.5
     ],
     "heading": 1.5708
   },
   "reconstruction": {
-    "ridgeHeight": 7.7,
-    "skylightWidth": 1.45,
+    "ridgeHeight": 11.55,
+    "skylightWidth": 2.175,
     "frameZ": [
-      -14,
-      -8.4,
-      -2.8,
-      2.8,
-      8.4,
-      14
+      -21,
+      -12.6,
+      -4.2,
+      4.2,
+      12.6,
+      21
     ],
     "windowWall": "east",
     "windowCenters": [
-      -4,
+      -6,
       0,
-      4,
-      8,
-      12
+      6,
+      12,
+      18
     ],
-    "windowWidth": 3.1,
-    "windowBottom": 2.15,
-    "windowHeight": 1.65,
+    "windowWidth": 4.65,
+    "windowBottom": 3.225,
+    "windowHeight": 2.475,
     "lab": {
       "center": [
-        -3.55,
+        -5.325,
         0,
-        1
+        1.5
       ],
       "size": [
-        4.5,
-        4.25,
-        11
+        6.75,
+        6.375,
+        16.5
       ],
       "confidence": "relative faces confirmed; footprint estimated"
     },
     "gate": {
-      "x": -7.4,
-      "z": 14.84,
-      "width": 3.8,
-      "height": 3.5
+      "x": -11.1,
+      "z": 22.34,
+      "width": 5.7,
+      "height": 5.25
     },
     "vehicle": [
-      3.2,
+      4.8,
       0,
-      -5.2
+      -7.8
     ],
     "benches": [
       {
         "id": "central",
         "position": [
-          4.8,
+          7.2,
           0,
-          -10.2
+          -15.3
         ],
         "size": [
           2.6,
@@ -85,9 +85,9 @@
       {
         "id": "parede",
         "position": [
-          8,
+          12,
           0,
-          -11.1
+          -16.65
         ],
         "size": [
           2.7,
@@ -99,73 +99,73 @@
     "engineStands": [
       {
         "position": [
-          0.8,
+          1.2,
           0,
-          -13.65
+          -20.475
         ],
         "variant": 0
       },
       {
         "position": [
-          2,
+          3,
           0,
-          -13.65
+          -20.475
         ],
         "variant": 1
       },
       {
         "position": [
-          3.2,
+          4.8,
           0,
-          -13.65
+          -20.475
         ],
         "variant": 0
-      },
-      {
-        "position": [
-          4.4,
-          0,
-          -13.65
-        ],
-        "variant": 1
-      },
-      {
-        "position": [
-          5.6,
-          0,
-          -13.65
-        ],
-        "variant": 0
-      },
-      {
-        "position": [
-          6.8,
-          0,
-          -13.65
-        ],
-        "variant": 1
-      },
-      {
-        "position": [
-          8,
-          0,
-          -13.65
-        ],
-        "variant": 2
-      },
-      {
-        "position": [
-          9.2,
-          0,
-          -13.65
-        ],
-        "variant": 1
       },
       {
         "position": [
           6.6,
           0,
-          -9
+          -20.475
+        ],
+        "variant": 1
+      },
+      {
+        "position": [
+          8.4,
+          0,
+          -20.475
+        ],
+        "variant": 0
+      },
+      {
+        "position": [
+          10.2,
+          0,
+          -20.475
+        ],
+        "variant": 1
+      },
+      {
+        "position": [
+          12,
+          0,
+          -20.475
+        ],
+        "variant": 2
+      },
+      {
+        "position": [
+          13.8,
+          0,
+          -20.475
+        ],
+        "variant": 1
+      },
+      {
+        "position": [
+          9.9,
+          0,
+          -13.5
         ],
         "variant": 1
       }
@@ -173,17 +173,17 @@
     "lifts": [
       {
         "position": [
-          2.6,
+          3.9,
           0,
-          9
+          13.5
         ],
         "color": "#c3c6c5"
       },
       {
         "position": [
-          7.1,
+          10.65,
           0,
-          9
+          13.5
         ],
         "color": "#d8d9d2"
       }
@@ -191,7 +191,7 @@
     "coveredCars": [
       {
         "position": [
-          -8,
+          -12,
           0,
           0
         ],
@@ -199,17 +199,17 @@
       },
       {
         "position": [
-          -8,
+          -12,
           0,
-          5
+          7.5
         ],
         "length": 4.4
       },
       {
         "position": [
-          -7.9,
+          -11.85,
           0,
-          10.2
+          15.3
         ],
         "length": 3.8
       }
@@ -219,14 +219,14 @@
         "id": "motores",
         "photo": "image.png",
         "position": [
-          3.3,
+          4.95,
           1.65,
-          1.4
+          2.1
         ],
         "target": [
-          5.2,
+          7.8,
           2,
-          -12.8
+          -19.2
         ],
         "fov": 61,
         "landmarks": [
@@ -240,14 +240,14 @@
         "id": "bancadas",
         "photo": "image copy 14.png",
         "position": [
-          3.9,
+          5.85,
           1.65,
-          -6.9
+          -10.35
         ],
         "target": [
-          8.9,
+          13.35,
           1.9,
-          -12.8
+          -19.2
         ],
         "fov": 57,
         "landmarks": [
@@ -260,14 +260,14 @@
         "id": "laboratorio",
         "photo": "image copy 3.png",
         "position": [
-          -6.15,
+          -9.225,
           1.65,
-          8.4
+          12.6
         ],
         "target": [
-          -2.5,
+          -3.75,
           2.5,
-          5
+          7.5
         ],
         "fov": 65,
         "landmarks": [
@@ -280,14 +280,14 @@
         "id": "elevadores",
         "photo": "image copy 6.png",
         "position": [
-          0.6,
+          0.9,
           1.65,
-          3.5
+          5.25
         ],
         "target": [
-          6,
+          9,
           2.3,
-          10.2
+          15.3
         ],
         "fov": 66,
         "landmarks": [
@@ -301,14 +301,14 @@
         "id": "corredor",
         "photo": "image copy 2.png",
         "position": [
-          -8.1,
+          -12.15,
           1.65,
-          -4
+          -6
         ],
         "target": [
-          -7,
+          -10.5,
           2.4,
-          14.6
+          21.9
         ],
         "fov": 57,
         "landmarks": [
@@ -322,14 +322,14 @@
         "id": "cobertura",
         "photo": "image copy 5.png",
         "position": [
-          0.3,
+          0.45,
           1.65,
-          -1.5
+          -2.25
         ],
         "target": [
           0,
-          5.2,
-          14.7
+          7.8,
+          22.05
         ],
         "fov": 65,
         "landmarks": [
@@ -341,10 +341,10 @@
       }
     ],
     "motorWindowCenters": [
-      1.6,
-      4.8,
-      8
+      2.4,
+      7.2,
+      12
     ],
-    "motorWindowWidth": 2.8
+    "motorWindowWidth": 4.2
   }
 }
