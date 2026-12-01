@@ -73,7 +73,9 @@ A implementação fica em `src/vr/`: `Compatibility` detecta suporte, `DeviceOri
 
 Abra o mesmo endereço do jogo nos dois aparelhos. No PC, clique em **Conectar ao celular**. No celular, entre no modo de movimento, toque em **↗** e digite o código de seis dígitos exibido no PC. O código vale por cinco minutos.
 
-O pareamento requer o endpoint de sinalização do projeto. Ele é servido por `npm run dev` e `npm run preview`. Para testar por HTTPS, aponte o túnel ou proxy para um desses servidores. Uma hospedagem que sirva somente os arquivos de `dist/` precisa expor também o endpoint `/__oficina_pairing`. Por padrão, o vídeo e os comandos usam WebRTC. Se os aparelhos não conseguirem se conectar diretamente, clique em **Usar conexão via servidor** no PC e digite o novo código no celular. Nesse modo, o servidor encaminha quadros JPEG e comandos por HTTPS. A imagem é atualizada com menor frequência.
+O vídeo e os comandos trafegam diretamente entre o celular e o PC por WebRTC. O endpoint `/__oficina_pairing` serve apenas para a sinalização inicial e está disponível em `npm run dev` e `npm run preview`. Aponte o túnel ou proxy HTTPS para um desses servidores. Uma hospedagem estática de `dist/` também precisa encaminhar esse endpoint.
+
+Para testar, conecte os dois aparelhos à mesma rede local. Se o vídeo não abrir, clique em **Gerar novo código** no PC e reabra o compartilhamento no celular. Redes com isolamento entre dispositivos, firewalls restritivos ou certos tipos de NAT podem impedir a conexão direta.
 
 ### Testes de VR
 

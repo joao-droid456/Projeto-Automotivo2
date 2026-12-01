@@ -151,7 +151,6 @@ export class Engine {
       if (this.activeView) this.renderer.render(this.activeView.scene, this.activeView.camera);
       else if (this.vr) this.vr.render(this.scene, this.camera);
       else this.renderer.render(this.scene, this.camera);
-      this.onPhoneFrame?.();
     });
     this.loop.start();
   }

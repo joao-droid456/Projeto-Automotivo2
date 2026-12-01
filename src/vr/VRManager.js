@@ -5,6 +5,9 @@ import { StereoRenderer } from './StereoRenderer.js';
 import { VRHUD } from './VRHUD.js';
 import { VRInput } from './VRInput.js';
 
+const immersivePixelRatioLimit = 1.25;
+const phoneSharingPixelRatioLimit = 1.5;
+
 export class VRManager {
   constructor(
     engine,
@@ -99,7 +102,7 @@ export class VRManager {
       this.entered = true;
       if (selected === 'webxr') await this.startWebXR();
       else await this.orientation.enable();
-      this.renderer.setPixelRatio?.(Math.min(this.previousPixelRatio, 1.25));
+      this.renderer.setPixelRatio?.(Math.min(this.previousPixelRatio, immersivePixelRatioLimit));
       this.mode = selected;
       this.active = true;
       this.input.setActive(true);
@@ -236,6 +239,12 @@ export class VRManager {
 
   setStatus(text) {
     this.hud.setStatus(text);
+  }
+
+  setPhoneSharing(sharing) {
+    if (this.mode !== 'phone') return;
+    const limit = sharing ? phoneSharingPixelRatioLimit : immersivePixelRatioLimit;
+    this.renderer.setPixelRatio?.(Math.min(this.previousPixelRatio, limit));
   }
 
   render(scene, camera) {

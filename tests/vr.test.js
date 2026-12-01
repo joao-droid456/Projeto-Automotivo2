@@ -497,6 +497,11 @@ test('VRManager usa tela inteira e sensores no modo celular', async () => {
   assert.equal(manager.active, true);
   assert.equal(manager.mode, 'phone');
   assert.equal(manager.orientation.enabled, true);
+  assert.equal(renderer.pixelRatio, 1.25);
+  manager.setPhoneSharing(true);
+  assert.equal(renderer.pixelRatio, 1.5);
+  manager.setPhoneSharing(false);
+  assert.equal(renderer.pixelRatio, 1.25);
   const before = camera.quaternion.clone();
   target.dispatch('deviceorientation', orientationEvent(90));
   manager.update(1 / 60);

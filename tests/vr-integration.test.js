@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PerspectiveCamera, Scene } from 'three';
+import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { Engine } from '../src/core/Engine.js';
 import { VRMovement } from '../src/vr/VRMovement.js';
 import { DrivingSystem } from '../src/systems/DrivingSystem.js';
+import { InteractionSystem } from '../src/systems/InteractionSystem.js';
 import { CollisionSystem } from '../src/core/CollisionSystem.js';
 
 const config = {
@@ -57,6 +58,30 @@ test('movimento VR respeita colisão e não atravessa paredes', () => {
   input.move.x = 1;
   for (let i = 0; i < 120; i++) movement.update(1 / 60);
   assert.ok(rig.position.x < 1.7, `x ${rig.position.x}`);
+});
+
+test('modo celular seleciona o equipamento da mira a partir da posição mundial', () => {
+  const { engine, rig, camera } = movementRig();
+  rig.position.set(15, 0, 20);
+  rig.rotation.y = Math.PI / 2;
+  camera.position.y = config.eyeHeight;
+  const item = {
+    data: { id: 'equipamento' },
+    anchor: new Vector3(13, config.eyeHeight, 20),
+    setHighlight(enabled) {
+      this.highlighted = enabled;
+    },
+  };
+  engine.config = { ...config, interactionDistance: 4 };
+  engine.registry = { items: new Map([[item.data.id, item]]) };
+  const interaction = new InteractionSystem(engine);
+
+  assert.equal(interaction.update(true), item);
+  assert.equal(item.highlighted, true);
+
+  engine.collision.addBox(14, 20, 0.25, 1, 'parede');
+  assert.equal(interaction.update(true), null);
+  assert.equal(item.highlighted, false);
 });
 
 test('direção VR entra no carro pela proximidade mundial e usa cockpit sem tremor', () => {
