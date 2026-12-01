@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { phonePairing } from '../scripts/phone-pairing.mjs';
 
-test('o código curto vincula uma resposta a um PC e um celular autorizados', async () => {
+function createPairingClient() {
   let middleware;
   phonePairing().configurePreviewServer({ middlewares: { use: (_, handle) => (middleware = handle) } });
   const post = async (url, body) => {
@@ -27,6 +27,11 @@ test('o código curto vincula uma resposta a um PC e um celular autorizados', as
     await middleware(request, response);
     return result;
   };
+  return { post };
+}
+
+test('o código curto vincula uma resposta a um PC e um celular autorizados', async () => {
+  const { post } = createPairingClient();
   const offer = { type: 'offer', sdp: 'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n' };
   const answer = { ...offer, type: 'answer' };
   const missing = await post('/join', { code: '000000' });
@@ -45,4 +50,27 @@ test('o código curto vincula uma resposta a um PC e um celular autorizados', as
   assert.deepEqual((await post('/status', { code, token })).body, { answer });
   assert.equal((await post('/cancel', { code, token })).status, 200);
   assert.equal((await post('/status', { code, token })).status, 404);
+});
+
+test('a transmissão via servidor exige as credenciais da sessão em cada lado', async () => {
+  const { post } = createPairingClient();
+  const { body: room } = await post('/create', { relay: true });
+  const { code, token } = room;
+  assert.equal((await post('/relay-pc', { code, token })).status, 409);
+  const { body: joined } = await post('/join', { code });
+  const { claim } = joined;
+  assert.equal(joined.relay, true);
+  assert.equal((await post('/join', { code })).status, 409);
+  const frame = 'data:image/jpeg;base64,/9j/2Q==';
+  assert.equal((await post('/relay-phone', { code, frame })).status, 403);
+  assert.equal((await post('/relay-pc', { code, keys: ['KeyW'] })).status, 403);
+  await post('/relay-pc', { code, token, keys: ['KeyW'], actions: ['KeyE'] });
+  assert.deepEqual((await post('/relay-phone', { code, claim, frame })).body, {
+    keys: ['KeyW'],
+    actions: ['KeyE'],
+  });
+  assert.deepEqual((await post('/relay-pc', { code, token })).body, { frame });
+  assert.deepEqual((await post('/relay-phone', { code, claim })).body.actions, []);
+  await post('/cancel', { code, token });
+  assert.equal((await post('/relay-pc', { code, token })).status, 404);
 });

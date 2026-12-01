@@ -528,7 +528,7 @@ export function createGame(root) {
         if (entering) entering.then(enterVR);
         else enterVR();
       });
-      const pairPhone = host => {
+      const pairPhone = (host, relay = false) => {
         if (closePhoneLink) {
           closePhoneLink();
           return;
@@ -537,7 +537,13 @@ export function createGame(root) {
           closePhoneLink = openPhoneLink({
             canvas: host ? engine.renderer.domElement : undefined,
             input: host ? engine.vr.input : undefined,
-            onRenew: host ? undefined : () => pairPhone(false),
+            relay,
+            setFrameCallback: host
+              ? callback => {
+                  engine.onPhoneFrame = callback;
+                }
+              : undefined,
+            onRenew: host ? undefined : mode => pairPhone(false, mode),
             onClose: () => {
               closePhoneLink = undefined;
             },

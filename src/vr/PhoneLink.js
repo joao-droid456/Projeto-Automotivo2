@@ -14,6 +14,7 @@ async function pairing(route, body, signal) {
   if (!response.ok || !data) {
     const error = new Error(data?.error || 'O servidor de pareamento está indisponível.');
     error.retryable = response.status >= 500;
+    error.status = response.status;
     throw error;
   }
   return data;
@@ -39,9 +40,10 @@ async function prepareDescription(peer, description) {
   return peer.localDescription.toJSON();
 }
 
-export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
+export function openPhoneLink({ canvas, input, setFrameCallback, relay = false, onClose, onRenew } = {}) {
   const host = Boolean(canvas);
-  if (!globalThis.RTCPeerConnection || (host && !canvas.captureStream))
+  const directAvailable = Boolean(globalThis.RTCPeerConnection && (!host || canvas.captureStream));
+  if (!directAvailable && !(host ? setFrameCallback : relay))
     throw new Error('Este navegador não oferece o espelhamento do jogo.');
 
   const abort = new AbortController();
@@ -67,6 +69,7 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
         <div class="phone-link-renew">
           <span data-expiration hidden>Expira em <strong role="timer">05:00</strong></span>
           <button type="button" data-renew>Gerar novo código</button>
+          ${relay ? '<span>Conexão via servidor</span>' : '<button type="button" data-relay>Usar conexão via servidor</button>'}
         </div>`
       }
       <p role="status"></p>
@@ -76,6 +79,7 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
         ? ''
         : `<section class="phone-link-stage" aria-label="Visualização e controles da oficina">
           <video autoplay muted playsinline tabindex="0" aria-label="Cena do jogo. Use WASD para andar e clique para interagir."></video>
+          <img class="phone-link-picture" alt="Cena da oficina" tabindex="0" hidden>
           <div class="phone-link-toolbar">
             <div role="group" aria-label="Movimento">
               <button type="button" data-move="KeyW" aria-label="Avançar">↑</button>
@@ -98,11 +102,15 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
   const codeInput = dialog.querySelector('input');
   const connect = dialog.querySelector('[data-connect]');
   const video = dialog.querySelector('video');
+  const picture = dialog.querySelector('.phone-link-picture');
   const expiration = dialog.querySelector('[data-expiration]');
   const clock = expiration?.querySelector('[role="timer"]');
-  const peer = new globalThis.RTCPeerConnection({
-    iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }],
-  });
+  const peer =
+    directAvailable && !relay
+      ? new globalThis.RTCPeerConnection({
+          iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }],
+        })
+      : null;
   const held = new Set();
   const pointerKeys = new Map();
   let stream;
@@ -116,6 +124,9 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
   let pollFailures = 0;
   let connectionFailed = false;
   let room;
+  let relayTimer;
+  let relayKeys = [];
+  const relayActions = [];
 
   function release() {
     clearTimeout(inputTimer);
@@ -137,10 +148,12 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
     clearTimeout(pollTimer);
     window.clearInterval(countdown);
     clearTimeout(connectionTimer);
+    clearTimeout(relayTimer);
+    if (host) setFrameCallback?.(null);
     if (room) pairing('cancel', room).catch(() => {});
 
     channel?.close();
-    peer.close();
+    peer?.close();
     for (const track of stream?.getTracks() ?? []) track.stop();
     dialog.close();
     dialog.remove();
@@ -148,7 +161,10 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
   }
 
   function send(type, code) {
-    if (channel?.readyState === 'open') channel.send(JSON.stringify({ type, code }));
+    if (relay) {
+      if (type === 'keys') relayKeys = code;
+      else if (relayActions.length < 8) relayActions.push(code);
+    } else if (channel?.readyState === 'open') channel.send(JSON.stringify({ type, code }));
   }
 
   function publishKeys() {
@@ -167,6 +183,88 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
     for (const code of next) held.add(code);
     clearTimeout(inputTimer);
     if (held.size) inputTimer = setTimeout(release, inputExpiryMs);
+  }
+
+  function startRelayPhone(code, claim) {
+    const snapshot = document.createElement('canvas');
+    const context = snapshot.getContext('2d');
+    let nextFrameAt = 0;
+    let frame;
+    setFrameCallback(() => {
+      const now = performance.now();
+      if (now < nextFrameAt || !canvas.width || !canvas.height) return;
+      nextFrameAt = now + 180;
+      const scale = Math.min(1, 480 / Math.max(canvas.width, canvas.height));
+      const width = Math.max(1, Math.round(canvas.width * scale));
+      const height = Math.max(1, Math.round(canvas.height * scale));
+      if (snapshot.width !== width || snapshot.height !== height) {
+        snapshot.width = width;
+        snapshot.height = height;
+      }
+      context.drawImage(canvas, 0, 0, width, height);
+      frame = snapshot.toDataURL('image/jpeg', 0.5);
+    });
+    dialog.close();
+    const exchange = async () => {
+      try {
+        const result = await pairing('relay-phone', { code, claim, frame }, signal);
+        if (input.active) {
+          updateRemoteKeys(result.keys);
+          for (const action of result.actions) if (actions.has(action)) input.onKeyDown({ code: action });
+        }
+      } catch (error) {
+        release();
+        if (error.status === 403 || error.status === 404) {
+          close();
+          return;
+        }
+      }
+      if (!closed) relayTimer = setTimeout(exchange, 180);
+    };
+    exchange();
+  }
+
+  function startRelayViewer() {
+    let lastFrameAt = 0;
+    const exchange = async () => {
+      try {
+        const { frame } = await pairing(
+          'relay-pc',
+          {
+            code: room.code,
+            token: room.token,
+            keys: relayKeys,
+            actions: relayActions.splice(0),
+          },
+          signal,
+        );
+        if (frame) {
+          lastFrameAt = performance.now();
+          if (!dialog.classList.contains('phone-link-playing')) {
+            window.clearInterval(countdown);
+            expiration.hidden = true;
+            dialog.classList.add('phone-link-playing', 'phone-link-relay');
+            picture.hidden = false;
+            picture.focus();
+          }
+          picture.src = frame;
+        }
+      } catch (error) {
+        if (closed || codeExpired) return;
+        if (error.status === 403 || error.status === 404) {
+          dialog.classList.remove('phone-link-playing', 'phone-link-expanded');
+          showError(error);
+          return;
+        }
+        if (error.status !== 409 && !dialog.classList.contains('phone-link-playing')) showError(error);
+      }
+      if (lastFrameAt && performance.now() - lastFrameAt > 7000) {
+        showVideoFailure();
+        return;
+      }
+      if (!closed && !codeExpired) relayTimer = setTimeout(exchange, 180);
+    };
+    exchange();
   }
 
   function bindChannel(next) {
@@ -208,13 +306,15 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
     connectionFailed = true;
     clearTimeout(connectionTimer);
     release();
-    peer.close();
+    peer?.close();
     for (const track of stream?.getTracks() ?? []) track.stop();
     dialog.classList.remove('phone-link-playing', 'phone-link-expanded');
     if (!dialog.open) dialog.showModal();
     showError(
       new Error(
-        'O vídeo não conseguiu conectar ou a conexão caiu. Use a mesma rede Wi-Fi nos dois aparelhos e gere um novo código.',
+        relay
+          ? 'A transmissão pelo servidor parou. Confira se o jogo ainda está aberto no celular e gere um novo código.'
+          : 'O vídeo direto não abriu. Clique em Usar conexão via servidor para tentar com um novo código.',
       ),
     );
   }
@@ -284,7 +384,7 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
     },
     { signal },
   );
-  peer.addEventListener(
+  peer?.addEventListener(
     'connectionstatechange',
     () => {
       if (closed || connectionFailed) return;
@@ -301,7 +401,7 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
   document.body.append(dialog);
   dialog.showModal();
   if (host) {
-    peer.addEventListener('datachannel', event => bindChannel(event.channel), { signal });
+    peer?.addEventListener('datachannel', event => bindChannel(event.channel), { signal });
     form.addEventListener(
       'submit',
       async event => {
@@ -312,7 +412,16 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
         status.textContent = 'Conectando ao computador…';
         const code = codeInput.value;
         try {
-          const { offer, claim } = await pairing('join', { code }, signal);
+          const { offer, claim, relay: useRelay } = await pairing('join', { code }, signal);
+          if (useRelay) {
+            if (!setFrameCallback) throw new Error('A captura da oficina está indisponível.');
+            startRelayPhone(code, claim);
+            return;
+          }
+          if (!peer)
+            throw new Error(
+              'A conexão direta não está disponível. No PC, escolha Usar conexão via servidor.',
+            );
           await peer.setRemoteDescription(offer);
           stream = canvas.captureStream(24);
           for (const track of stream.getVideoTracks()) peer.addTrack(track, stream);
@@ -321,15 +430,15 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
           if (channel?.readyState !== 'open') watchVideoConnection();
         } catch (error) {
           showError(error);
-          if (!closed && !peer.remoteDescription) connect.disabled = false;
+          if (!closed && !peer?.remoteDescription) connect.disabled = false;
         }
       },
       { signal },
     );
   } else {
-    bindChannel(peer.createDataChannel('game-input'));
-    peer.addTransceiver('video', { direction: 'recvonly' });
-    peer.addEventListener(
+    if (!relay) bindChannel(peer.createDataChannel('game-input'));
+    if (!relay) peer.addTransceiver('video', { direction: 'recvonly' });
+    peer?.addEventListener(
       'track',
       event => {
         video.srcObject = event.streams[0];
@@ -337,19 +446,17 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
       { signal },
     );
     const renew = dialog.querySelector('[data-renew]');
-    renew.addEventListener(
-      'click',
-      () => {
-        close();
-        if (onRenew) onRenew();
-        else openPhoneLink({ onClose });
-      },
-      { signal },
-    );
+    const restart = mode => {
+      close();
+      if (onRenew) onRenew(mode);
+      else openPhoneLink({ onClose, relay: mode });
+    };
+    dialog.querySelector('[data-relay]')?.addEventListener('click', () => restart(true), { signal });
+    renew.addEventListener('click', () => restart(relay), { signal });
     status.textContent = 'Gerando código…';
     (async () => {
-      const offer = await prepareDescription(peer, await peer.createOffer());
-      room = await pairing('create', { offer }, signal);
+      const offer = relay ? undefined : await prepareDescription(peer, await peer.createOffer());
+      room = await pairing('create', { offer, relay }, signal);
       if (closed) {
         pairing('cancel', room).catch(() => {});
         return;
@@ -357,7 +464,8 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
       dialog.querySelector('output').textContent = room.code;
       status.textContent = 'Aguardando o celular.';
       startCountdown();
-      pollAnswer();
+      if (relay) startRelayViewer();
+      else pollAnswer();
     })().catch(showError);
     const stage = dialog.querySelector('.phone-link-stage');
     const expand = stage.querySelector('[data-expand]');
@@ -409,10 +517,15 @@ export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
       button.addEventListener('keyup', releaseButton, { signal });
       button.addEventListener('blur', releaseButton, { signal });
     }
-    video.addEventListener(
+    stage.addEventListener(
       'pointerdown',
       event => {
-        if (event.button === 0 && event.isPrimary !== false) send('action', 'KeyE');
+        if (
+          (event.target === video || event.target === picture) &&
+          event.button === 0 &&
+          event.isPrimary !== false
+        )
+          send('action', 'KeyE');
       },
       { signal },
     );
