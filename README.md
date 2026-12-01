@@ -69,6 +69,12 @@ Esse endereço HTTP serve para o modo tradicional. WebXR e sensores de orientaç
 
 A implementação fica em `src/vr/`: `Compatibility` detecta suporte, `DeviceOrientationController` converte os sensores em pose, `StereoRenderer` desenha uma câmera por olho, `VRHUD` oferece recentralização e saída, `VRInput` reúne teclado/gamepad/toque e `VRManager` coordenada entrada, saída e restauração. `VRMovement` aplica locomoção relativa à cabeça com a colisão existente. O `Engine` mantém um único loop e o `Game` preserva o modo tradicional.
 
+### Espelhar o jogo no PC
+
+Abra o mesmo endereço do jogo nos dois aparelhos. No PC, clique em **Conectar ao celular**. No celular, entre no modo de movimento, toque em **↗** e digite o código de seis dígitos exibido no PC. O código vale por cinco minutos.
+
+O pareamento requer o endpoint de sinalização do projeto. Ele é servido por `npm run dev` e `npm run preview`. Para testar por HTTPS, aponte o túnel ou proxy para um desses servidores. Uma hospedagem que sirva somente os arquivos de `dist/` precisa expor também o endpoint `/__oficina_pairing`. O vídeo e os comandos usam a conexão WebRTC entre os aparelhos.
+
 ### Testes de VR
 
 ```sh

@@ -1,4 +1,7 @@
+import { phonePairing } from './scripts/phone-pairing.mjs';
+
 export default {
+  plugins: [phonePairing()],
   server: { watch: { ignored: ['**/.browser-*/**', '**/.npm-cache/**'] } },
   build: {
     rollupOptions: {
