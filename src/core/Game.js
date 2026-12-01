@@ -46,10 +46,58 @@ export function createGame(root) {
     returnState = 'home',
     guideStep = 0;
   let resetTouch = () => {};
+  let vrExitPromise = null;
+  let vrBusy = false;
+  let suppressVRPause = false;
   const setHint = text => {
     const hint = root.querySelector('.desktop-hint');
     if (hint) hint.textContent = text;
   };
+  function exitVR() {
+    const vr = engine?.vr;
+    if (!vr || (!vr.active && !vr.entered && !vr.session)) return Promise.resolve();
+    if (!vrExitPromise) {
+      vrExitPromise = vr.exit().finally(() => {
+        vrExitPromise = null;
+      });
+    }
+    return vrExitPromise;
+  }
+  function exitVRForUI() {
+    const vr = engine?.vr;
+    if (!vr || (!vr.active && !vr.entered && !vr.session)) return null;
+    suppressVRPause = true;
+    return exitVR().finally(() => {
+      suppressVRPause = false;
+    });
+  }
+  async function enterVR() {
+    if (!engine || state !== 'playing' || vrBusy) return;
+    vrBusy = true;
+    engine.controls.stop();
+    engine.vrMovement.reset();
+    engine.onVRInteract = () => openEquipment();
+    engine.onVRExit = () => {
+      document.body.classList.remove('vr-active');
+      ui.$('phone-view-controls').hidden = true;
+      if (state === 'playing' && !suppressVRPause) pause();
+    };
+    try {
+      const entered = await engine.vr.enter('phone');
+      if (!entered) return;
+      if (state !== 'playing') {
+        await exitVR();
+        return;
+      }
+      document.body.classList.add('vr-active');
+      ui.$('phone-view-controls').hidden = false;
+    } catch (error) {
+      ui.toast(error.message || 'Não foi possível iniciar o VR.');
+      if (state === 'playing') engine.controls.start();
+    } finally {
+      vrBusy = false;
+    }
+  }
   const modeNames = {
     free: 'EXPLORAÇÃO LIVRE',
     guided: 'VISITA GUIADA',
@@ -85,6 +133,7 @@ export function createGame(root) {
     ui.show('hud', next === 'playing');
     document.body.classList.toggle('at-home', next === 'home');
     if (next !== 'playing') {
+      exitVR();
       engine?.controls.stop();
       engine?.driving?.releaseInputs();
       resetTouch();
@@ -96,6 +145,8 @@ export function createGame(root) {
     }
   }
   function home() {
+    const exiting = exitVRForUI();
+    if (exiting) return exiting.then(home);
     panel?.close();
     ui.closeModal();
     setState('home');
@@ -106,6 +157,8 @@ export function createGame(root) {
     ui.$('enter').focus();
   }
   function enter(selectedMode = mode) {
+    const exiting = exitVRForUI();
+    if (exiting) return exiting.then(() => enter(selectedMode));
     mode = selectedMode;
     guideStep = 0;
     panel.close();
@@ -119,6 +172,8 @@ export function createGame(root) {
     engine.controls.start();
   }
   function resume() {
+    const exiting = exitVRForUI();
+    if (exiting) return exiting.then(resume);
     ui.closeModal();
     panel.close();
     setState('playing');
@@ -137,11 +192,16 @@ export function createGame(root) {
     ui.bind('resume', resume);
     ui.bind('pause-settings', () => showSettings('paused'));
     ui.bind('reset-position', () => {
-      engine.driving?.cancel();
-      setHint(FOOT_HINT);
-      ui.$('mode-label').textContent = modeNames[mode];
-      engine.controls.reset();
-      resume();
+      const reset = () => {
+        engine.driving?.cancel();
+        setHint(FOOT_HINT);
+        ui.$('mode-label').textContent = modeNames[mode];
+        engine.controls.reset();
+        resume();
+      };
+      const exiting = exitVRForUI();
+      if (exiting) exiting.then(reset);
+      else reset();
     });
     ui.bind('back-home', home);
   }
@@ -151,7 +211,7 @@ export function createGame(root) {
     state = 'help';
     ui.modal(
       'Como explorar',
-      `<p>Conheça o espaço e aproxime-se da bancada didática à esquerda da entrada. Olhe para ela até aparecer a indicação de interação.</p><dl class="controls-list"><div><dt>W A S D / setas</dt><dd>Caminhar</dd></div><div><dt>Mouse</dt><dd>Olhar ao redor</dd></div><div><dt>E</dt><dd>Conhecer o equipamento em foco</dd></div><div><dt>Shift</dt><dd>Caminhar um pouco mais rápido</dd></div><div><dt>ESC</dt><dd>Pausar e liberar o cursor</dd></div></dl><p class="note">No celular: joystick à esquerda, arraste à direita para olhar e toque na indicação do equipamento para interagir. Use o botão Ⅱ para pausar.</p><button id="help-close" class="primary">Entendi</button>`,
+      `<p>Conheça o espaço e aproxime-se da bancada didática à esquerda da entrada. Olhe para ela até aparecer a indicação de interação.</p><dl class="controls-list"><div><dt>W A S D / setas</dt><dd>Caminhar</dd></div><div><dt>Mouse</dt><dd>Olhar ao redor</dd></div><div><dt>E</dt><dd>Conhecer o equipamento em foco</dd></div><div><dt>Shift</dt><dd>Caminhar um pouco mais rápido</dd></div><div><dt>ESC</dt><dd>Pausar e liberar o cursor</dd></div></dl><p class="note">No celular: joystick à esquerda, arraste à direita para olhar e toque na indicação do equipamento para interagir. Use o botão Ⅱ para pausar.</p><p class="note">Em VR: olhe ao redor e toque no botão Cardboard, no controle ou pressione E para interagir. R ou o botão Centralizar corrige a direção; Esc ou Sair encerra a sessão. No celular sem controle, a posição permanece fixa. Painéis e atividades abrem fora do VR.</p><button id="help-close" class="primary">Entendi</button>`,
     );
     ui.bind('help-close', () => {
       state = returnState;
@@ -217,9 +277,9 @@ export function createGame(root) {
       );
     });
   }
-  function startPractice() {
+  async function startPractice() {
     if (!engine) return;
-    if (state === 'home' || state === 'activities') enter('free');
+    if (state === 'home' || state === 'activities') await enter('free');
     if (state !== 'playing') return;
     const vehicle = collectInspectableVehicles(engine).find(item => item.id === 'veiculo-pratica');
     if (vehicle) chooseVehicle(vehicle);
@@ -265,7 +325,7 @@ export function createGame(root) {
     setState('repair');
     return true;
   }
-  function openEquipment() {
+  async function openEquipment() {
     if (state !== 'playing') return;
     if (engine.driving?.active) {
       leaveCar();
@@ -273,6 +333,7 @@ export function createGame(root) {
     }
     if (!interaction.current && engine.driving?.isNearby()) {
       if (engine.driving.needsRepair) {
+        await exitVRForUI();
         openRepair();
         return;
       }
@@ -282,12 +343,14 @@ export function createGame(root) {
     if (!interaction.current) return;
     const item = interaction.current;
     if (item.data.type === 'bench-engine') {
+      await exitVRForUI();
       setState('engine-inspection');
       interaction.update(false);
       benchEngine.open(item);
       return;
     }
     if (item.data.type === 'oil-change') {
+      await exitVRForUI();
       if (oilChange.open(item)) {
         panel.close();
         ui.closeModal();
@@ -299,6 +362,7 @@ export function createGame(root) {
       if (item.activate()) audio.play();
       return;
     }
+    await exitVRForUI();
     setState('panel');
     engine.focus(item);
     item.setHighlight(true);
@@ -323,6 +387,13 @@ export function createGame(root) {
       ]);
       if (disposed) return;
       engine = new Engine(ui.$('viewport'), config, progress.data.settings, pause);
+      engine.onVRError = message => ui.toast(message);
+      engine.vr
+        .detect()
+        .then(support => {
+          if (!disposed) ui.setVRSupport(support);
+        })
+        .catch(() => ui.setVRSupport({ secureContext: false, canUseWebXR: false, canUseCardboard: false }));
       engine.driving.onCrash = (damage, kmh) => {
         audio.play();
         ui.toast(
@@ -430,6 +501,13 @@ export function createGame(root) {
         brakeButton.addEventListener(type, setBrake(false), { signal: abort.signal });
       }
       ui.bind('enter', () => enter('free'));
+      ui.bind('enter-vr', () => {
+        const entering = enter('free');
+        if (entering) entering.then(enterVR);
+        else enterVR();
+      });
+      ui.bind('phone-recenter', () => engine.vr.recenter());
+      ui.bind('phone-exit', () => exitVR());
       ui.bind('how', () => showHelp('home'));
       ui.bind('activities', showActivities);
       ui.bind('settings', () => showSettings('home'));

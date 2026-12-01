@@ -1,4 +1,4 @@
-﻿# SENAI Automotivo 3D
+# SENAI Automotivo 3D
 
 Simulador educativo de oficina automotiva em JavaScript, HTML, CSS, Three.js e Vite. Funciona localmente, sem backend. Ambiente e veículos exibidos são procedurais e aproximados; medidas e procedimentos precisam de revisão docente.
 
@@ -48,6 +48,41 @@ ESLint verifica todo o código em src, testes, scripts e configurações. `forma
 
 Entre em **Mexer no carro** (ou clique no carro didático) para abrir a janela e escolher roda, filtro, bateria, luzes, palheta, lavador, velas e pressão dos pneus. Para óleo, eleve um carro, aproxime-se do cárter e pressione E. Fora da oficina, use E no carro de testes para dirigir na pista. ESC pausa ou encerra a sessão conforme o estado. No celular, joystick à esquerda e arraste à direita para olhar; ao dirigir, o botão de freio de mão aparece na tela.
 
+## VR, celular e Cardboard
+
+Na tela inicial do celular, **Modo celular · Olhar ao mover** usa a tela inteira e os sensores de orientação. No PC, use **Entrar na Oficina**. WebXR e Cardboard continuam disponíveis no código para testes.
+
+- **Celular:** exige HTTPS e sensores de orientação. A câmera acompanha o movimento do aparelho em **3DoF**, sem divisão estereoscópica. A posição do jogador permanece fixa quando não há teclado ou gamepad.
+- **WebXR:** exige HTTPS (ou `localhost`), navegador compatível e headset/controle compatíveis. A referência é `local-floor`; a posição é 6DoF quando o dispositivo e o navegador a oferecem.
+- **Cardboard:** exige HTTPS e sensores de orientação. A imagem é estereoscópica lado a lado, mas o rastreamento é somente de orientação (**3DoF**).
+- **Controles:** mover o celular ou óculos orienta a câmera; **R** ou botão B do gamepad recentraliza; **E**, toque na tela ou gatilho do controle interage; **Esc** ou Start sai. Com teclado/gamepad, **WASD/setas** movem o jogador na direção da cabeça; **Shift** corre.
+- **Celular:** o jogo solicita orientação horizontal e tela cheia, respeitando as áreas seguras. Não é necessário conectar o celular ao computador.
+- **Painéis:** janelas de inspeção, bancada, óleo e reparos dependem do DOM e são abertas somente após sair do modo imersivo. A posição e o estado da oficina são preservados.
+
+Para abrir pelo celular na mesma rede, inicie o Vite escutando a interface de rede e use o endereço LAN mostrado no terminal:
+
+```sh
+npm run dev -- --host 0.0.0.0
+```
+
+Esse endereço HTTP serve para o modo tradicional. WebXR e sensores de orientação normalmente exigem **HTTPS**; sirva o build por um proxy HTTPS ou túnel confiável e abra esse endereço no celular. Não é necessário atualizar o Three.js nem instalar dependências de runtime adicionais.
+
+A implementação fica em `src/vr/`: `Compatibility` detecta suporte, `DeviceOrientationController` converte os sensores em pose, `StereoRenderer` desenha uma câmera por olho, `VRHUD` oferece recentralização e saída, `VRInput` reúne teclado/gamepad/toque e `VRManager` coordenada entrada, saída e restauração. `VRMovement` aplica locomoção relativa à cabeça com a colisão existente. O `Engine` mantém um único loop e o `Game` preserva o modo tradicional.
+
+### Testes de VR
+
+```sh
+npm test
+npm run lint
+npm run build
+npm run test:browser        # regressão do modo tradicional
+npm run test:browser:vr     # entrada real, sensores simulados, estereoscopia e retorno
+```
+
+Os smokes de navegador requerem Vite ativo e Chromium com depuração remota em um perfil de teste separado. As portas padrão são 5175 e 9225; configure `SMOKE_BASE_URL` e `SMOKE_DEBUG_URL` quando necessário. O smoke de VR usa eventos de orientação simulados e valida o modo celular em tela inteira, a estereoscopia Cardboard, recentralização, posição fixa sem entrada externa, movimento por teclado e restauração da câmera. O relatório é gravado em `.browser-refactor/vr-results.json`.
+
+A validação automatizada não substitui testes em headset e celular reais: suporte WebXR real, permissões iOS/Android, botão Cardboard, conforto óptico, latência dos sensores, FPS e gamepad físico precisam ser conferidos no hardware de destino.
+
 O suporte opcional a GLB/Draco/KTX2 e três LOD existe em VehicleFleet. **Os modelos GLB não estão presentes nem habilitados no JSON atual.** Os perfis de óleo não transformam a carroceria em réplica do fabricante. Suspensão e escapamento têm representação visual; não há atividades independentes deles nem lavagem de chassi.
 
 ## Organização
@@ -64,6 +99,7 @@ src/
   education/       regras de quiz, montagem, serviços e óleo
   systems/         sessões 3D, direção, interação, dados, progresso e áudio
   ui/              HUD, painéis, toque e estilos de atividades
+  vr/              compatibilidade, sensores, estereoscopia, HUD, entrada e sessão VR
   utils/           descarte compartilhado de recursos
 public/            data/ e referencias/
 scripts/           auditoria, decodificadores e smoke gráfico

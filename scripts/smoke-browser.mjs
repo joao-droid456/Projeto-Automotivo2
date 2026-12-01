@@ -128,7 +128,7 @@ try {
   await evaluate(
     "document.querySelector('#activities-close').click(); document.querySelector('#practice').click()",
   );
-  await waitFor("!document.querySelector('.vehicle-inspection').classList.contains('hidden')");
+  await waitFor("Boolean(document.querySelector('.vehicle-inspection:not(.hidden)'))");
   report.checks.push('Percursos e práticas do carro acessíveis pela interface real');
 
   // Use the actual touch surface to aim at the practice car, click it and exercise the menu.
@@ -161,14 +161,14 @@ try {
   }
   await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...center, id: 1 }] });
   await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await waitFor("!document.querySelector('.vehicle-inspection').classList.contains('hidden')");
+  await waitFor("Boolean(document.querySelector('.vehicle-inspection:not(.hidden)'))");
   assert.equal(
     await evaluate(
       "document.querySelector('.inspection-window').getAttribute('role') === 'dialog' || document.querySelector('.vehicle-inspection').getAttribute('role') === 'dialog'",
     ),
     true,
   );
-  await evaluate("document.querySelector('.vehicle-inspection [data-back]').click()");
+  await evaluate("document.querySelector('.vehicle-inspection:not(.hidden) [data-back]').click()");
   report.checks.push('Toque no carro abre diretamente a janela e retorna na entrada real');
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
 
@@ -268,7 +268,7 @@ try {
   assert.equal(report.inspection.liftFrozen, true);
 
   report.inspection.modal = await evaluate(`(() => {
-    const dialog = document.querySelector('.vehicle-inspection');
+    const dialog = document.querySelector('.vehicle-inspection:not(.hidden)');
     return { canvasInside: Boolean(dialog.querySelector('.inspection-canvas canvas')),
       frozenBackground: dialog.querySelector('.inspection-background').naturalWidth > 0,
       centeredWindow: dialog.querySelector('.inspection-window').getBoundingClientRect().width < innerWidth };
@@ -539,7 +539,7 @@ try {
   assert.equal(await phase(), 'complete');
   report.manualWheel.completed = true;
   report.manualWheel.saved = await evaluate(
-    'Boolean(smoke.inspection.progress.data.completed["montagem-roda"])',
+    'Boolean(Object.entries(smoke.inspection.progress.data.completed).find(([id, value]) => id === "montagem-roda" || (id.startsWith("montagem-roda:") && value)))',
   );
   assert.equal(report.manualWheel.saved, true);
   report.manualWheel.actionButtons = await evaluate(
