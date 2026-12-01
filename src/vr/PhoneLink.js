@@ -59,7 +59,26 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
       }
       <p role="status"></p>
     </section>
-    ${host ? '' : '<video autoplay muted playsinline tabindex="0" aria-label="Cena do jogo. Use WASD para andar e clique para interagir."></video>'}
+    ${
+      host
+        ? ''
+        : `<section class="phone-link-stage" aria-label="Visualização e controles da oficina">
+          <video autoplay muted playsinline tabindex="0" aria-label="Cena do jogo. Use WASD para andar e clique para interagir."></video>
+          <div class="phone-link-toolbar">
+            <div role="group" aria-label="Movimento">
+              <button type="button" data-move="KeyW" aria-label="Avançar">↑</button>
+              <button type="button" data-move="KeyA" aria-label="Esquerda">←</button>
+              <button type="button" data-move="KeyS" aria-label="Recuar">↓</button>
+              <button type="button" data-move="KeyD" aria-label="Direita">→</button>
+            </div>
+            <div role="group" aria-label="Ações">
+              <button type="button" data-action="KeyE">Interagir</button>
+              <button type="button" data-action="KeyR">Centralizar</button>
+              <button type="button" data-expand aria-pressed="false">Expandir vídeo</button>
+            </div>
+          </div>
+        </section>`
+    }
   `;
   dialog.setAttribute('aria-labelledby', 'phone-link-title');
   const status = dialog.querySelector('[role="status"]');
@@ -69,6 +88,7 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
   const video = dialog.querySelector('video');
   const peer = new globalThis.RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
   const held = new Set();
+  const pointerKeys = new Map();
   let stream;
   let channel;
   let closed = false;
@@ -81,8 +101,9 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
     if (host) {
       for (const code of held) input.onKeyUp({ code });
       held.clear();
-    } else if (held.size) {
+    } else if (held.size || pointerKeys.size) {
       held.clear();
+      pointerKeys.clear();
       publishKeys();
     }
   }
@@ -108,9 +129,10 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
   }
 
   function publishKeys() {
-    send('keys', [...held]);
+    const pressed = new Set([...held, ...pointerKeys.values()]);
+    send('keys', [...pressed]);
     clearTimeout(inputTimer);
-    if (held.size) inputTimer = setTimeout(publishKeys, inputRefreshMs);
+    if (pressed.size) inputTimer = setTimeout(publishKeys, inputRefreshMs);
   }
 
   function updateRemoteKeys(codes) {
@@ -246,6 +268,56 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
       status.textContent = 'Aguardando o celular. O código vale por cinco minutos.';
       pollAnswer();
     })().catch(showError);
+    const stage = dialog.querySelector('.phone-link-stage');
+    const expand = stage.querySelector('[data-expand]');
+    expand.addEventListener(
+      'click',
+      () => {
+        const expanded = dialog.classList.toggle('phone-link-expanded');
+        expand.setAttribute('aria-pressed', String(expanded));
+        expand.textContent = expanded ? 'Reduzir vídeo' : 'Expandir vídeo';
+      },
+      { signal },
+    );
+    for (const button of stage.querySelectorAll('[data-action]')) {
+      button.addEventListener('click', () => send('action', button.dataset.action), { signal });
+    }
+    for (const button of stage.querySelectorAll('[data-move]')) {
+      const code = button.dataset.move;
+      button.addEventListener(
+        'pointerdown',
+        event => {
+          if (event.button !== 0) return;
+          button.setPointerCapture(event.pointerId);
+          pointerKeys.set(event.pointerId, code);
+          publishKeys();
+        },
+        { signal },
+      );
+      const releasePointer = event => {
+        if (pointerKeys.delete(event.pointerId)) publishKeys();
+      };
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        button.addEventListener(type, releasePointer, { signal });
+      }
+      button.addEventListener(
+        'keydown',
+        event => {
+          if (event.code !== 'Space' && event.code !== 'Enter') return;
+          event.preventDefault();
+          if (!event.repeat) {
+            pointerKeys.set(button, code);
+            publishKeys();
+          }
+        },
+        { signal },
+      );
+      const releaseButton = () => {
+        if (pointerKeys.delete(button)) publishKeys();
+      };
+      button.addEventListener('keyup', releaseButton, { signal });
+      button.addEventListener('blur', releaseButton, { signal });
+    }
     video.addEventListener(
       'pointerdown',
       event => {
@@ -253,7 +325,7 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
       },
       { signal },
     );
-    video.addEventListener(
+    dialog.addEventListener(
       'keydown',
       event => {
         if (!keys.has(event.code) && !actions.has(event.code)) return;
@@ -266,14 +338,20 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
       },
       { signal },
     );
-    video.addEventListener(
+    dialog.addEventListener(
       'keyup',
       event => {
         if (held.delete(event.code)) publishKeys();
       },
       { signal },
     );
-    video.addEventListener('blur', release, { signal });
+    dialog.addEventListener(
+      'focusout',
+      event => {
+        if (!dialog.contains(event.relatedTarget)) release();
+      },
+      { signal },
+    );
     window.addEventListener('blur', release, { signal });
     document.addEventListener(
       'visibilitychange',
