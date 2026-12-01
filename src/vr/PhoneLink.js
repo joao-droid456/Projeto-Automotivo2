@@ -22,21 +22,6 @@ async function pairing(route, body, signal) {
 
 async function prepareDescription(peer, description) {
   await peer.setLocalDescription(description);
-  if (peer.iceGatheringState !== 'complete') {
-    await new Promise(resolve => {
-      const done = () => {
-        clearTimeout(timer);
-        peer.removeEventListener('icegatheringstatechange', check);
-        resolve();
-      };
-      const check = () => {
-        if (peer.iceGatheringState === 'complete') done();
-      };
-      const timer = setTimeout(done, 8000);
-      peer.addEventListener('icegatheringstatechange', check);
-      check();
-    });
-  }
   return peer.localDescription.toJSON();
 }
 
@@ -121,12 +106,23 @@ export function openPhoneLink({ canvas, input, setFrameCallback, relay = false, 
   let countdown;
   let codeExpired = false;
   let connectionTimer;
+  let iceTimer;
+  const pendingCandidates = [];
   let pollFailures = 0;
   let connectionFailed = false;
   let room;
   let relayTimer;
   let relayKeys = [];
   const relayActions = [];
+
+  peer?.addEventListener(
+    'icecandidate',
+    event => {
+      if (event.candidate?.candidate && pendingCandidates.length < 48)
+        pendingCandidates.push(event.candidate.toJSON());
+    },
+    { signal },
+  );
 
   function release() {
     clearTimeout(inputTimer);
@@ -149,6 +145,7 @@ export function openPhoneLink({ canvas, input, setFrameCallback, relay = false, 
     window.clearInterval(countdown);
     clearTimeout(connectionTimer);
     clearTimeout(relayTimer);
+    clearTimeout(iceTimer);
     if (host) setFrameCallback?.(null);
     if (room) pairing('cancel', room).catch(() => {});
 
@@ -183,6 +180,32 @@ export function openPhoneLink({ canvas, input, setFrameCallback, relay = false, 
     for (const code of next) held.add(code);
     clearTimeout(inputTimer);
     if (held.size) inputTimer = setTimeout(release, inputExpiryMs);
+  }
+
+  function startIceExchange(credentials) {
+    let cursor = 0;
+    const exchange = async () => {
+      if (closed || connectionFailed || channel?.readyState === 'open') return;
+      const candidates = pendingCandidates.splice(0);
+      try {
+        const result = await pairing('ice', { ...credentials, cursor, candidates }, signal);
+        if (closed || connectionFailed) return;
+        for (const candidate of result.candidates) {
+          try {
+            await peer.addIceCandidate(candidate);
+          } catch {
+            // Some browser candidates can expire before the other device receives them.
+          }
+          cursor++;
+        }
+      } catch {
+        pendingCandidates.unshift(...candidates);
+      }
+      if (!closed && !connectionFailed && channel?.readyState !== 'open') {
+        iceTimer = setTimeout(exchange, 500);
+      }
+    };
+    exchange();
   }
 
   function startRelayPhone(code, claim) {
@@ -273,6 +296,7 @@ export function openPhoneLink({ canvas, input, setFrameCallback, relay = false, 
       'open',
       () => {
         clearTimeout(connectionTimer);
+        clearTimeout(iceTimer);
         if (host) dialog.close();
         else {
           dialog.classList.add('phone-link-playing');
@@ -361,6 +385,7 @@ export function openPhoneLink({ canvas, input, setFrameCallback, relay = false, 
         window.clearInterval(countdown);
         expiration.hidden = true;
         await peer.setRemoteDescription(answer);
+        startIceExchange({ code: room.code, token: room.token });
         status.textContent = 'Código aceito. Abrindo o vídeo…';
         if (channel?.readyState !== 'open') watchVideoConnection();
       } else {
@@ -427,6 +452,7 @@ export function openPhoneLink({ canvas, input, setFrameCallback, relay = false, 
           for (const track of stream.getVideoTracks()) peer.addTrack(track, stream);
           const answer = await prepareDescription(peer, await peer.createAnswer());
           await pairing('answer', { code, claim, answer }, signal);
+          startIceExchange({ code, claim });
           if (channel?.readyState !== 'open') watchVideoConnection();
         } catch (error) {
           showError(error);

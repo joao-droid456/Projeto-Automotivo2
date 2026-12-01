@@ -22,6 +22,17 @@ function isDescription(description, type) {
   );
 }
 
+function isIceCandidate(value) {
+  return (
+    typeof value?.candidate === 'string' &&
+    value.candidate.startsWith('candidate:') &&
+    value.candidate.length <= 1024 &&
+    (value.sdpMid == null || (typeof value.sdpMid === 'string' && value.sdpMid.length <= 64)) &&
+    (value.sdpMLineIndex == null ||
+      (Number.isInteger(value.sdpMLineIndex) && value.sdpMLineIndex >= 0 && value.sdpMLineIndex <= 32))
+  );
+}
+
 export function phonePairing() {
   const rooms = new Map();
   const limits = new Map();
@@ -58,6 +69,7 @@ export function phonePairing() {
           const token = randomUUID();
           rooms.set(code, {
             offer: body.offer,
+            ice: { pc: [], phone: [] },
             token,
             expires: now + roomLifetime,
             relay: body.relay === true ? { keys: [], actions: [] } : null,
@@ -74,6 +86,7 @@ export function phonePairing() {
             return send(409, { error: 'Este código já está em uso.' });
           if (room.relay && room.claim) return send(409, { error: 'Este código já está em uso.' });
           room.claim = randomUUID();
+          room.ice.phone.length = 0;
           room.claimExpires = now + claimLifetime;
           if (room.relay) {
             room.expires = now + 30 * 60 * 1000;
@@ -114,8 +127,38 @@ export function phonePairing() {
           return send(200, { frame: relay.updated > now - 3000 ? relay.frame : undefined });
         }
 
+        if (route === '/ice') {
+          if (room.relay || !room.answer) return send(409, { error: 'Aguardando a resposta do celular.' });
+          const pc = room.token === body.token;
+          if (!pc && room.claim !== body.claim) return send(403, { error: 'Sessão inválida.' });
+          const local = pc ? room.ice.pc : room.ice.phone;
+          const remote = pc ? room.ice.phone : room.ice.pc;
+          if (
+            !Number.isInteger(body.cursor) ||
+            body.cursor < 0 ||
+            !Array.isArray(body.candidates) ||
+            body.candidates.length > 48 ||
+            !body.candidates.every(isIceCandidate)
+          )
+            return send(400, { error: 'Endereços de conexão inválidos.' });
+          for (const candidate of body.candidates) {
+            if (local.length >= 48) break;
+            if (
+              !local.some(item => item.candidate === candidate.candidate && item.sdpMid === candidate.sdpMid)
+            )
+              local.push(candidate);
+          }
+          return send(200, { candidates: remote.slice(body.cursor) });
+        }
+
         if (route === '/answer') {
-          if (room.claim !== body.claim || room.claimExpires < now || room.answer)
+          if (
+            room.relay ||
+            !room.claim ||
+            room.claim !== body.claim ||
+            room.claimExpires < now ||
+            room.answer
+          )
             return send(409, { error: 'O pareamento expirou. Tente novamente com um novo código.' });
           if (!isDescription(body.answer, 'answer')) return send(400, { error: 'Resposta inválida.' });
           room.answer = body.answer;

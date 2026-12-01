@@ -74,3 +74,27 @@ test('a transmissão via servidor exige as credenciais da sessão em cada lado',
   await post('/cancel', { code, token });
   assert.equal((await post('/relay-pc', { code, token })).status, 404);
 });
+
+test('encaminha candidatos que chegam depois da resposta, com autenticação e cursor', async () => {
+  const { post } = createPairingClient();
+  const offer = { type: 'offer', sdp: 'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n' };
+  const answer = { ...offer, type: 'answer' };
+  const {
+    body: { code, token },
+  } = await post('/create', { offer });
+  assert.equal((await post('/answer', { code, answer })).status, 409);
+  const {
+    body: { claim },
+  } = await post('/join', { code });
+  const pc = { code, token, cursor: 0, candidates: [] };
+  assert.equal((await post('/ice', pc)).status, 409);
+  await post('/answer', { code, claim, answer });
+  assert.equal((await post('/ice', { ...pc, token: 'inválido' })).status, 403);
+  assert.deepEqual((await post('/ice', pc)).body.candidates, []);
+  const late = { candidate: 'candidate:1 1 udp 1 192.0.2.1 5000 typ host', sdpMid: '0' };
+  const phone = { code, claim, cursor: 0, candidates: [late] };
+  assert.equal((await post('/ice', phone)).status, 200);
+  await post('/ice', phone);
+  assert.deepEqual((await post('/ice', pc)).body.candidates, [late]);
+  assert.deepEqual((await post('/ice', { ...pc, cursor: 1 })).body.candidates, []);
+});
