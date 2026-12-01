@@ -36,15 +36,15 @@ export class EquipmentRegistry {
     }
     return item;
   }
-  attach(item) {
+  attach(item, container = this.container) {
     this.assertActive();
     if (!item?.data?.id || !item.anchor?.isVector3 || typeof item.setHighlight !== 'function' || typeof item.update !== 'function') {
       throw new Error('Objeto interativo inválido: requer data.id, anchor, setHighlight e update.');
     }
     if (this.items.has(item.data.id)) throw new Error(`Identificador duplicado: ${item.data.id}`);
     this.items.set(item.data.id, item);
-    this.container.add(item.outline);
-    if (item.componentOutline) this.container.add(item.componentOutline);
+    container.add(item.outline);
+    if (item.componentOutline) container.add(item.componentOutline);
   }
   assertActive() { if (this.disposed) throw new Error('Registro de equipamentos já encerrado.'); }
   disposeModel(root) { disposeObject3D(root); }

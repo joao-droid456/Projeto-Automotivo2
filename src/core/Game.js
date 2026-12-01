@@ -14,13 +14,12 @@ import { InspectionSession } from '../systems/InspectionSession.js';
 import { InspectionPanel } from '../ui/InspectionPanel.js';
 import { BenchEngine } from '../objects/BenchEngine.js';
 import { BenchEngineSession } from '../systems/BenchEngineSession.js';
-import { RepairSession } from '../systems/RepairSession.js';
+import { CarRepairTool } from '../systems/CarRepairTool.js';
 import '../ui/oil-change.css';
 import '../ui/inspection.css';
 import '../ui/driving.css';
-import '../ui/repair.css';
 
-const FOOT_HINT = 'W A S D · mover   Mouse · olhar   E · interagir   ESC · pausar';
+const FOOT_HINT = 'W A S D · mover   Mouse · olhar   E · interagir   1 · chave de roda   ESC · pausar';
 const DRIVE_HINT = 'W/S · acelerar   A/D · virar   ESPAÇO · freio de mão   E · sair do carro';
 
 export function createGame(root) {
@@ -39,7 +38,7 @@ export function createGame(root) {
     oilChange,
     inspection,
     benchEngine,
-    repair,
+    repairTool,
     vehicleSelection,
     state = 'loading',
     mode = 'free',
@@ -211,7 +210,7 @@ export function createGame(root) {
     state = 'help';
     ui.modal(
       'Como explorar',
-      `<p>Conheça o espaço e aproxime-se da bancada didática à esquerda da entrada. Olhe para ela até aparecer a indicação de interação.</p><dl class="controls-list"><div><dt>W A S D / setas</dt><dd>Caminhar</dd></div><div><dt>Mouse</dt><dd>Olhar ao redor</dd></div><div><dt>E</dt><dd>Conhecer o equipamento em foco</dd></div><div><dt>Shift</dt><dd>Caminhar um pouco mais rápido</dd></div><div><dt>ESC</dt><dd>Pausar e liberar o cursor</dd></div></dl><p class="note">No celular: joystick à esquerda, arraste à direita para olhar e toque na indicação do equipamento para interagir. Use o botão Ⅱ para pausar.</p><p class="note">Em VR: olhe ao redor e toque no botão Cardboard, no controle ou pressione E para interagir. R ou o botão Centralizar corrige a direção; Esc ou Sair encerra a sessão. No celular sem controle, a posição permanece fixa. Painéis e atividades abrem fora do VR.</p><button id="help-close" class="primary">Entendi</button>`,
+      `<p>Conheça o espaço e aproxime-se da bancada didática à esquerda da entrada. Olhe para ela até aparecer a indicação de interação.</p><dl class="controls-list"><div><dt>W A S D / setas</dt><dd>Caminhar</dd></div><div><dt>Mouse</dt><dd>Olhar ao redor</dd></div><div><dt>E</dt><dd>Conhecer o equipamento em foco</dd></div><div><dt>Shift</dt><dd>Caminhar um pouco mais rápido</dd></div><div><dt>ESC</dt><dd>Pausar e liberar o cursor</dd></div></dl><p class="note">No celular: joystick à esquerda, arraste à direita para olhar e toque na indicação do equipamento para interagir. Use o botão Ⅱ para pausar.</p><p class="note">No modo celular, mova o aparelho para olhar e toque na cena para interagir. Use os botões no canto para centralizar a visão ou sair. Painéis e atividades abrem na visão normal.</p><button id="help-close" class="primary">Entendi</button>`,
     );
     ui.bind('help-close', () => {
       state = returnState;
@@ -317,14 +316,6 @@ export function createGame(root) {
     updateObjective();
     setHint(FOOT_HINT);
   }
-  function openRepair() {
-    if (state !== 'playing' || !engine?.driving?.needsRepair) return false;
-    interaction.update(false);
-    ui.updateInteraction(null, false);
-    if (!repair.open(engine.driving)) return false;
-    setState('repair');
-    return true;
-  }
   async function openEquipment() {
     if (state !== 'playing') return;
     if (engine.driving?.active) {
@@ -333,8 +324,13 @@ export function createGame(root) {
     }
     if (!interaction.current && engine.driving?.isNearby()) {
       if (engine.driving.needsRepair) {
-        await exitVRForUI();
-        openRepair();
+        const exiting = exitVRForUI();
+        if (exiting) {
+          await exiting;
+          if (state !== 'playing') return;
+          engine.controls.start();
+        }
+        repairTool?.toggle();
         return;
       }
       enterCar();
@@ -360,6 +356,18 @@ export function createGame(root) {
     }
     if (item.data.type === 'lift') {
       if (item.activate()) audio.play();
+      return;
+    }
+    if (item.data.type === 'gate') {
+      const action = item.activate();
+      if (action) {
+        audio.play();
+        ui.toast(
+          action === 'open'
+            ? 'Volante girado. O portão está deslizando para abrir.'
+            : 'Volante girado. O portão está deslizando para fechar.',
+        );
+      }
       return;
     }
     await exitVRForUI();
@@ -394,18 +402,32 @@ export function createGame(root) {
           if (!disposed) ui.setVRSupport(support);
         })
         .catch(() => ui.setVRSupport({ secureContext: false, canUseWebXR: false, canUseCardboard: false }));
+      repairTool = new CarRepairTool(engine);
+      repairTool.onMessage = message => ui.toast(message);
+      repairTool.onHit = () => audio.play();
       engine.driving.onCrash = (damage, kmh) => {
         audio.play();
         ui.toast(
           damage >= 0.85
-            ? `Batida a ${kmh} km/h! O carro amassou bastante. Pare e saia (E) para fazer a funilaria.`
-            : `Batida a ${kmh} km/h. O carro amassou: pare e saia (E) para reparar a carroceria.`,
+            ? `Batida a ${kmh} km/h! Pare e saia do carro (E). Com a chave de roda (1), dê três batidas na lataria.`
+            : `Batida a ${kmh} km/h. Pare, saia do carro (E) e use a chave de roda (1) para martelar a lataria.`,
         );
       };
       engine.driving.onRepair = () => {
         audio.play(true);
-        ui.toast('Funilaria concluída. O carro está liberado.');
+        ui.toast('Carroceria consertada. O carro está liberado.');
       };
+      engine.driving.onTireKnock = () => audio.play();
+      if (engine.world.gate) {
+        engine.world.gate.onOpened = () => {
+          audio.play(true);
+          ui.toast('Portão do pátio aberto.');
+        };
+        engine.world.gate.onClosed = () => {
+          audio.play();
+          ui.toast('Portão do pátio fechado.');
+        };
+      }
       if (config.vehicles?.length) await engine.loadVehicles(config.vehicles);
       if (disposed) return;
       audio.enabled = progress.data.settings.audio;
@@ -428,6 +450,12 @@ export function createGame(root) {
       for (const data of equipment) {
         await engine.registry.register(data, message => ui.toast(message));
         if (disposed) return;
+      }
+      for (const mechanism of engine.world.gateMechanisms) {
+        engine.registry.attach(
+          mechanism,
+          mechanism.side === 'outside' ? engine.world.shell : engine.world.interior,
+        );
       }
       const bench = engine.registry.items.get('bancada-demo');
       if (bench) {
@@ -463,15 +491,6 @@ export function createGame(root) {
         },
         { progress, assemblyDefinition },
       );
-      repair = new RepairSession(engine, audio, completed => {
-        setState('paused');
-        refreshProgress();
-        showPause(
-          completed
-            ? 'Funilaria concluída. O carro está liberado para voltar à pista.'
-            : 'Reparo interrompido. O carro segue amassado até a funilaria terminar.',
-        );
-      });
       vehicleSelection = new VehicleSelection(
         engine,
         [
@@ -487,7 +506,7 @@ export function createGame(root) {
             benchEngine.open(engine.world.benchEngine);
           } else chooseVehicle(vehicle);
         },
-        () => state === 'playing' && !engine.driving?.active,
+        () => state === 'playing' && !engine.driving?.active && !repairTool?.equipped,
         [engine.renderer.domElement, ui.$('look-zone')],
       );
       setHint(FOOT_HINT);
@@ -529,6 +548,7 @@ export function createGame(root) {
         'keydown',
         e => {
           if (e.code === 'KeyE' && !e.repeat && state === 'playing') openEquipment();
+          if (e.code === 'Digit1' && !e.repeat && state === 'playing') repairTool?.toggle();
           if (e.code === 'Escape') {
             if (state === 'engine-inspection') benchEngine.close();
             else if (state === 'inspection') inspection.close();
@@ -555,10 +575,11 @@ export function createGame(root) {
           target = {
             data: { name: 'Carro de testes' },
             actionLabel: engine.driving.needsRepair
-              ? 'Carro amassado · reparar carroceria · E'
+              ? 'Carro amassado · chave de roda (1) · clique para martelar'
               : 'Dirigir na pista · E',
           };
         }
+        repairTool?.update(dt, canPlay && !driving);
         ui.updateInteraction(target, canPlay && !driving);
         ui.updateDrive(engine.driving);
       });
@@ -581,7 +602,7 @@ export function createGame(root) {
     vehicleSelection?.dispose();
     benchEngine?.dispose();
     inspection?.dispose();
-    repair?.dispose();
+    repairTool?.dispose();
     interaction?.update(false);
     oilChange?.dispose();
     engine?.dispose();

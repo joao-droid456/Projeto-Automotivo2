@@ -25,7 +25,7 @@ export class Engine {
     this.scene.fog = new THREE.FogExp2(INDOOR_SKY, 0.012);
     this.camera = new THREE.PerspectiveCamera(65, 1, 0.08, 100);
     this.renderer = createRenderer(container);
-    this.reflections = new StaticReflections(this.renderer, this.scene);
+    this.reflections = new StaticReflections(this.renderer, this.scene, config);
     this.area = 'inside';
     this.inside = true;
     this.disposed = false;
@@ -140,10 +140,13 @@ export class Engine {
         this.driving?.update(dt);
       }
       this.world.vehicle.update(dt);
+      this.world.gate?.update?.(dt);
+      this.outdoor?.update?.(dt);
       for (const lift of this.world.lifts) lift.advance(dt);
       for (const item of this.registry.items.values()) item.update(seconds);
       this.onFrame(dt);
       this.updateArea();
+      this.world.gate?.auto?.(this.area);
     }, () => {
       if (this.activeView) this.renderer.render(this.activeView.scene, this.activeView.camera);
       else if (this.vr) this.vr.render(this.scene, this.camera);

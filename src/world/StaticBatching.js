@@ -2,11 +2,20 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { inheritedPartId, inspectionFaceRanges } from '../vehicles/VehicleParts.js';
 
-export function batchStaticWorld(root) {
+const _center = new THREE.Vector3();
+
+/** Célula espacial do objeto, para que os lotes tenham esferas envolventes menores. */
+function cellKey(object, cell) {
+  if (!(cell > 0)) return '';
+  _center.setFromMatrixPosition(object.matrixWorld);
+  return `${Math.floor(_center.x / cell)}:${Math.floor(_center.z / cell)}`;
+}
+
+export function batchStaticWorld(root, cell = 10) {
   const groups = new Map(); root.updateMatrixWorld(true);
   root.traverse(object => {
     if (!object.isMesh || object.isInstancedMesh || object.name === 'piso' || !object.visible || object.material?.transparent || !object.userData.static) return;
-    const key = `${object.geometry.uuid}:${object.material.uuid}:${object.castShadow}:${object.receiveShadow}`;
+    const key = `${object.geometry.uuid}:${object.material.uuid}:${object.castShadow}:${object.receiveShadow}:${cellKey(object, cell)}`;
     if (!groups.has(key)) groups.set(key, []); groups.get(key).push(object);
   });
   let saved = 0;
@@ -25,7 +34,7 @@ export function batchStaticWorld(root) {
   const byMaterial = new Map();
   root.traverse(o => {
     if (!o.isMesh || o.isInstancedMesh || !o.visible || !o.userData.static || o.name === 'piso' || o.material.transparent) return;
-    const key = `${o.material.uuid}:${o.castShadow}:${o.receiveShadow}`;
+    const key = `${o.material.uuid}:${o.castShadow}:${o.receiveShadow}:${cellKey(o, cell)}`;
     if (!byMaterial.has(key)) byMaterial.set(key, []); byMaterial.get(key).push(o);
   });
   const inverse = root.matrixWorld.clone().invert();

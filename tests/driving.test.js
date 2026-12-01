@@ -84,10 +84,10 @@ test('esterço vira para o lado da tecla: D à direita, A à esquerda', () => {
 test('culling resolve interior, faixa do portão e pátio', () => {
   const p = (x, z) => new THREE.Vector3(x, 1.65, z);
   assert.equal(insideWorkshop(p(0, 0), config), true);
-  assert.equal(insideWorkshop(p(0, 15.2), config), false);
+  assert.equal(insideWorkshop(p(0, config.depth / 2 + 0.1), config), false);
   const inside = resolveWorkshopArea(p(0, 0), p(0, 0), false, config);
   assert.deepEqual(inside, { area: 'inside', inside: true });
-  const doorway = resolveWorkshopArea(p(config.reconstruction.gate.x, 14), p(0, 0), false, config);
+  const doorway = resolveWorkshopArea(p(config.reconstruction.gate.x, config.reconstruction.gate.z - 2), p(0, 0), false, config);
   assert.equal(doorway.area, 'both');
   const outside = resolveWorkshopArea(
     p(config.driving.spawn[0], config.driving.spawn[1]),
@@ -104,20 +104,46 @@ test('culling resolve interior, faixa do portão e pátio', () => {
 test('pátio externo cria pista, vegetação e cerca com vão no portão', () => {
   const original = globalThis.document;
   globalThis.document = canvasDocument();
+  const instances = (root, name) => root.children.filter(o => o.name === name).reduce((total, o) => total + o.count, 0);
   try {
     const scene = new THREE.Scene();
     const collision = new CollisionSystem(config.playerRadius);
     const outdoor = createOutdoorArea(scene, collision, config);
     assert.equal(scene.children.includes(outdoor.root), true);
     assert.ok(outdoor.root.getObjectByName('pista asfáltica'));
-    assert.ok(outdoor.root.getObjectByName('árvores do pátio').count > 20);
-    assert.ok(outdoor.root.getObjectByName('arbustos').count > 50);
+    // Nem o asfalto nem props do pátio podem invadir a planta do galpão.
+    const trackBox = new THREE.Box3().setFromObject(outdoor.root.getObjectByName('pista asfáltica'));
+    assert.ok(trackBox.min.z > config.depth / 2 + 1, `pista invade a oficina em z=${trackBox.min.z}`);
+    const footprint = new THREE.Box3(
+      new THREE.Vector3(-config.width / 2, -1, -config.depth / 2),
+      new THREE.Vector3(config.width / 2, 10, config.depth / 2),
+    );
+    const instanceMatrix = new THREE.Matrix4(), instancePosition = new THREE.Vector3();
+    for (const group of [outdoor.root, outdoor.backdrop]) group.traverse(o => {
+      if (!o.isInstancedMesh) return;
+      for (let i = 0; i < o.count; i++) {
+        instancePosition.setFromMatrixPosition(o.getMatrixAt(i, instanceMatrix)).applyMatrix4(o.matrixWorld);
+        assert.equal(footprint.containsPoint(instancePosition), false, `${o.name} dentro da oficina`);
+      }
+    });
+    assert.ok(instances(outdoor.root, 'árvores do pátio') > 20);
+    assert.ok(instances(outdoor.root, 'arbustos') > 50);
+    const treeChunks = outdoor.root.children.filter(o => o.name === 'árvores do pátio');
+    assert.ok(treeChunks.length > 1, 'vegetação dividida em células espaciais para culling');
+    for (const chunk of treeChunks) assert.ok(chunk.boundingSphere.radius < 40, `esfera ${chunk.boundingSphere.radius}`);
     assert.ok(outdoor.backdrop.getObjectByName('linha de árvores distante'));
     assert.deepEqual(outdoor.layout.spawn, config.driving.spawn);
     assert.equal(outdoor.layout.heading, config.driving.heading);
     assert.equal(collision.blocked(config.driving.spawn[0], config.driving.spawn[1]), false);
     assert.equal(collision.blocked(config.reconstruction.gate.x, config.reconstruction.gate.z), false);
-    assert.equal(collision.blocked(0, 15), true);
+    assert.equal(collision.blocked(0, config.depth / 2 + 1), true);
+    // A placa é alta: o carro passa por baixo e só os montantes bloqueiam.
+    assert.equal(collision.blocked(8, 38.5), false);
+    assert.equal(collision.blocked(8 - 2.2, 38.55), true);
+    assert.equal(collision.blocked(8 + 2.2, 38.55), true);
+    const underSign = new THREE.Vector3(8, 0, 36);
+    assert.equal(collision.move(underSign, 0, 5, 1.15), false, 'carro deveria passar sob a placa');
+    assert.ok(underSign.z > 40);
     assert.equal(outdoor.lights.hemi.isHemisphereLight, true);
     assert.equal(outdoor.lights.sun.isDirectionalLight, true);
   } finally {
@@ -182,7 +208,7 @@ test('carro dirigível entra, acelera, freia e devolve o jogador ao sair', () =>
   camera.position.set(config.driving.spawn[0], config.eyeHeight, config.driving.spawn[1] + 2);
   assert.equal(driving.enter(), true);
   assert.equal(driving.active, true);
-  assert.equal(driving.collider.enabled, false);
+  assert.equal(driving.colliders.every(box => box.enabled === false), true);
   const startX = driving.motion.x, startZ = driving.motion.z;
   controls.keys.add('KeyW');
   for (let i = 0; i < 90; i++) driving.update(1 / 60);
@@ -192,7 +218,7 @@ test('carro dirigível entra, acelera, freia e devolve o jogador ao sair', () =>
   controls.keys.clear();
   assert.equal(driving.exit(), true);
   assert.equal(driving.active, false);
-  assert.equal(driving.collider.enabled, true);
+  assert.equal(driving.colliders.every(box => box.enabled === true), true);
   assert.equal(camera.position.y, config.eyeHeight);
   assert.ok(driving.car.group.position.equals(new THREE.Vector3(driving.motion.x, 0, driving.motion.z)));
   driving.reset();
@@ -281,7 +307,7 @@ test('pista livre em alta velocidade não causa dano fantasma', () => {
 test('toque leve não amassa e dano grave limita a velocidade até o reparo', () => {
   const { driving, controls, collision } = drivingRig();
   const [sx, sz] = config.driving.spawn;
-  collision.addBox(sx + 4.8, sz, 6, 6, 'muro próximo');
+  collision.addBox(sx + 6.6, sz, 6, 6, 'muro próximo');
   assert.equal(driving.enter(), true);
   controls.keys.add('KeyW');
   for (let i = 0; i < 180; i++) driving.update(1 / 60);
@@ -309,4 +335,29 @@ test('limite de velocidade do dano respeita o teto do veículo', () => {
   motion.maxSpeed = 150;
   simulate(motion, 25, { throttle: 1 });
   assert.ok(motion.speedKmh > 140);
+});
+
+test('colisão do carro vira com o rumo e o para-choque encosta no obstáculo', () => {
+  const { driving, collision, controls } = drivingRig();
+  const [sx, sz] = config.driving.spawn;
+  // Rumo inicial π/2: comprimento no eixo X, largura estreita no eixo Z.
+  assert.equal(driving.colliders.length, 3);
+  assert.equal(collision.blocked(sx + 2.1, sz), true, 'frente do carro é sólida');
+  assert.equal(collision.blocked(sx, sz + 1.4), false, 'flanco não pode inflar como o círculo antigo');
+  driving.motion.setPose(sx, sz, 0);
+  driving.updateCollider();
+  assert.equal(collision.blocked(sx, sz + 2.1), true, 'girar o carro gira a caixa');
+  assert.equal(collision.blocked(sx + 1.4, sz), false);
+  driving.motion.setPose(sx, sz, config.driving.heading);
+  driving.updateCollider();
+
+  const wallX = sx + 10, wallEdge = wallX - 3;
+  collision.addBox(wallX, sz, 6, 6, 'muro frontal');
+  assert.equal(driving.enter(), true);
+  controls.keys.add('KeyW');
+  for (let i = 0; i < 60 * 4; i++) driving.update(1 / 60);
+  controls.keys.clear();
+  const nose = driving.motion.x + 2.25;
+  assert.ok(nose <= wallEdge + 1e-6, `para-choque atravessou o muro em ${(nose - wallEdge).toFixed(2)} m`);
+  assert.ok(nose > wallEdge - 0.5, 'para-choque parou longe demais do muro');
 });

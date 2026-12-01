@@ -19,7 +19,7 @@ export class AppUI {
         <div id="objective" class="objective"></div><div class="crosshair" aria-hidden="true"></div>
         <button id="interact" class="interact hidden"><span class="key">E</span><span><strong id="target-name"></strong><small id="target-action">Conhecer equipamento · demonstração</small></span></button>
         <div id="drive-hud" class="hidden" aria-live="off"><span class="drive-readout"><strong id="drive-speed">0</strong><small>km/h</small></span><span id="drive-gear">N</span><button id="touch-brake" aria-label="Freio de mão">FREIO DE MÃO</button></div>
-        <div id="repair-card" class="repair-card hidden"><strong>Carro amassado</strong><small id="repair-label">Pare e saia do carro (E) para reparar a carroceria no chão</small></div>
+        <div id="repair-card" class="repair-card hidden"><strong>Carro amassado</strong><small id="repair-label">Pare, saia do carro (E) e pegue a chave de roda (1) para martelar a lataria</small></div>
         <div class="hud-bottom"><span id="mode-label">EXPLORAÇÃO LIVRE</span><span class="desktop-hint">W A S D · mover &nbsp; Mouse · olhar &nbsp; ESC · pausar</span><span id="progress-label"></span></div>
         <div id="mobile-controls"><div id="look-zone" aria-label="Arraste para olhar"></div><div id="joystick" aria-label="Joystick de movimento"><div id="stick"></div></div><span class="touch-tip">Arraste à direita para olhar</span></div>
       </div>

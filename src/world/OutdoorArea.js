@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { TireStack } from '../objects/TireStack.js';
 
-const TRACK = { centerZ: 82, outerX: 62, outerZ: 64, innerX: 54, innerZ: 56, corner: 16 };
-const FENCE = { minX: -70, maxX: 70, minZ: 15, maxZ: 146 };
+// A borda sul da pista (centerZ - outerZ = 26) mantém folga da parede norte do
+// galpão (depth/2 = 22,5); sem isso o asfalto entra no prédio quando ele cresce.
+const TRACK = { centerZ: 90, outerX: 62, outerZ: 64, innerX: 54, innerZ: 56, corner: 16 };
 
 function seeded(seed) {
   let state = seed >>> 0;
@@ -112,29 +114,44 @@ function treeGeometry() {
   return mergeGeometries([trunk, crownA, crownB, crownC], false);
 }
 
-function addInstanced(root, geometry, material, transforms, { colors = null, name = '' } = {}) {
+function addInstanced(root, geometry, material, transforms, { colors = null, name = '', cell = 0 } = {}) {
   if (!transforms.length) return null;
-  const mesh = new THREE.InstancedMesh(geometry, material, transforms.length);
-  mesh.name = name;
-  const dummy = new THREE.Object3D(), color = new THREE.Color();
+  // Distribuições amplas são partidas em células espaciais: cada InstancedMesh
+  // recebe uma esfera envolvente própria e o frustum culling descarta de uma vez
+  // tudo o que está atrás ou fora do campo de visão do jogador.
+  const buckets = new Map();
   transforms.forEach((t, i) => {
-    dummy.position.set(t.x, t.y ?? 0, t.z);
-    dummy.rotation.set(0, t.rotation ?? 0, 0);
-    dummy.scale.set(t.sx ?? t.s ?? 1, t.sy ?? t.s ?? 1, t.sz ?? t.s ?? 1);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-    if (colors) mesh.setColorAt(i, color.set(colors[i % colors.length]));
+    const key = cell > 0 ? `${Math.floor(t.x / cell)}:${Math.floor(t.z / cell)}` : '';
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push({ t, color: colors ? colors[i % colors.length] : null });
   });
-  mesh.computeBoundingSphere();
-  mesh.castShadow = mesh.receiveShadow = false;
-  mesh.userData.static = false;
-  root.add(mesh);
-  return mesh;
+  const dummy = new THREE.Object3D(), color = new THREE.Color();
+  let first = null;
+  for (const items of buckets.values()) {
+    const mesh = new THREE.InstancedMesh(geometry, material, items.length);
+    mesh.name = name;
+    items.forEach(({ t, color: value }, i) => {
+      dummy.position.set(t.x, t.y ?? 0, t.z);
+      dummy.rotation.set(0, t.rotation ?? 0, 0);
+      dummy.scale.set(t.sx ?? t.s ?? 1, t.sy ?? t.s ?? 1, t.sz ?? t.s ?? 1);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      if (value) mesh.setColorAt(i, color.set(value));
+    });
+    mesh.computeBoundingSphere();
+    mesh.castShadow = mesh.receiveShadow = false;
+    mesh.userData.static = false;
+    root.add(mesh);
+    first ??= mesh;
+  }
+  return first;
 }
 
 export function createOutdoorArea(scene, collision, config) {
   const gate = config.reconstruction.gate;
   const spawn = config.driving?.spawn ?? [gate.x, 34];
+  const fence = { minX: -70, maxX: 70, minZ: config.depth / 2 + 1, maxZ: TRACK.centerZ + TRACK.outerZ + 2 };
+  const driveZ = gate.z + 10.16, padZ = gate.z + 25.66;
   const root = new THREE.Group(); root.name = 'pátio externo — pista e área verde'; scene.add(root);
   const backdrop = new THREE.Group(); backdrop.name = 'horizonte externo'; scene.add(backdrop);
   const random = seeded(20261125);
@@ -142,7 +159,7 @@ export function createOutdoorArea(scene, collision, config) {
   const grass = groundTexture(); grass.repeat.set(70, 70);
   const outerGround = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), new THREE.MeshStandardMaterial({ map: grass, color: '#d7ddc9', roughness: 1 }));
   outerGround.rotation.x = -Math.PI / 2;
-  outerGround.position.set(0, -0.045, 60);
+  outerGround.position.set(0, -0.045, TRACK.centerZ - 22);
   backdrop.add(outerGround);
 
   const trackMap = asphaltTexture(); trackMap.repeat.set(0.085, 0.085);
@@ -162,20 +179,20 @@ export function createOutdoorArea(scene, collision, config) {
 
   // Acesso entre o portão e o paddock.
   const drive = new THREE.Mesh(new THREE.PlaneGeometry(10, 20), roadMaterial);
-  drive.rotation.x = -Math.PI / 2; drive.position.set(gate.x, 0.045, 25);
+  drive.rotation.x = -Math.PI / 2; drive.position.set(gate.x, 0.045, driveZ);
   root.add(drive);
   const pad = new THREE.Mesh(new THREE.PlaneGeometry(13, 13), roadMaterial);
-  pad.rotation.x = -Math.PI / 2; pad.position.set(gate.x, 0.047, 40.5);
+  pad.rotation.x = -Math.PI / 2; pad.position.set(gate.x, 0.047, padZ);
   root.add(pad);
 
   const paintMaterial = new THREE.MeshStandardMaterial({ color: '#e7e3d6', roughness: 0.8 });
   addInstanced(root, new THREE.BoxGeometry(1, 1, 1), paintMaterial, [
-    { x: gate.x - 6.5, y: 0.056, z: 34, sx: 0.16, sy: 0.012, sz: 13 },
-    { x: gate.x + 6.5, y: 0.056, z: 34, sx: 0.16, sy: 0.012, sz: 13 },
-    { x: gate.x, y: 0.056, z: 34.4, sx: 12.8, sy: 0.012, sz: 0.16 },
-    { x: gate.x, y: 0.056, z: 47, sx: 12.8, sy: 0.012, sz: 0.16 },
-    { x: gate.x, y: 0.056, z: 38.5, sx: 5.4, sy: 0.012, sz: 0.12, rotation: Math.PI / 2 },
-    { x: gate.x, y: 0.056, z: 42.5, sx: 5.4, sy: 0.012, sz: 0.12, rotation: Math.PI / 2 },
+    { x: gate.x - 6.5, y: 0.056, z: padZ - 6.5, sx: 0.16, sy: 0.012, sz: 13 },
+    { x: gate.x + 6.5, y: 0.056, z: padZ - 6.5, sx: 0.16, sy: 0.012, sz: 13 },
+    { x: gate.x, y: 0.056, z: padZ - 6.1, sx: 12.8, sy: 0.012, sz: 0.16 },
+    { x: gate.x, y: 0.056, z: padZ + 6.5, sx: 12.8, sy: 0.012, sz: 0.16 },
+    { x: gate.x, y: 0.056, z: padZ - 2, sx: 5.4, sy: 0.012, sz: 0.12, rotation: Math.PI / 2 },
+    { x: gate.x, y: 0.056, z: padZ + 2, sx: 5.4, sy: 0.012, sz: 0.12, rotation: Math.PI / 2 },
   ], { name: 'faixas do paddock' });
 
   const checker = checkerTexture(); checker.repeat.set(1, 7);
@@ -201,16 +218,16 @@ export function createOutdoorArea(scene, collision, config) {
       });
     }
   }
-  addInstanced(root, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.7 }), curbs, { colors: ['#c54135', '#e8e2d2'], name: 'zebras da pista' });
+  addInstanced(root, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.7 }), curbs, { colors: ['#c54135', '#e8e2d2'], name: 'zebras da pista', cell: 42 });
 
   // Cerca perimetral e colisões; o vão do portão permanece livre.
   const wood = new THREE.MeshStandardMaterial({ color: '#7b6448', roughness: 0.9 });
   const fenceLines = [
-    [[FENCE.minX, FENCE.minZ], [FENCE.minX, FENCE.maxZ]],
-    [[FENCE.maxX, FENCE.minZ], [FENCE.maxX, FENCE.maxZ]],
-    [[FENCE.minX, FENCE.maxZ], [FENCE.maxX, FENCE.maxZ]],
-    [[FENCE.minX, FENCE.minZ], [-16, FENCE.minZ]],
-    [[-1, FENCE.minZ], [FENCE.maxX, FENCE.minZ]],
+    [[fence.minX, fence.minZ], [fence.minX, fence.maxZ]],
+    [[fence.maxX, fence.minZ], [fence.maxX, fence.maxZ]],
+    [[fence.minX, fence.maxZ], [fence.maxX, fence.maxZ]],
+    [[fence.minX, fence.minZ], [-16, fence.minZ]],
+    [[-1, fence.minZ], [fence.maxX, fence.minZ]],
   ];
   const posts = [], rails = [];
   for (const [[x0, z0], [x1, z1]] of fenceLines) {
@@ -228,15 +245,15 @@ export function createOutdoorArea(scene, collision, config) {
     }
     collision.addBox((x0 + x1) / 2, (z0 + z1) / 2, Math.max(Math.abs(x1 - x0), 0.4), Math.max(Math.abs(z1 - z0), 0.4), 'cerca do pátio');
   }
-  addInstanced(root, new THREE.BoxGeometry(1, 1, 1), wood, posts, { name: 'mourões da cerca' });
+  addInstanced(root, new THREE.BoxGeometry(1, 1, 1), wood, posts, { name: 'mourões da cerca', cell: 45 });
   addInstanced(root, new THREE.BoxGeometry(1, 1, 1), wood, rails, { name: 'travessas da cerca' });
 
   // Vegetação: infield, entorno da pista e linha de árvores distante.
   const trees = [];
   const treeMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
   const blockedSpot = (x, z, radius) => {
-    if (Math.abs(x - gate.x) < 8.5 && z > 12 && z < 49) return true;
-    if (z > 19 && z < 47 && Math.abs(x - gate.x) < 7.5) return true;
+    if (Math.abs(x - gate.x) < 8.5 && z > gate.z - 3 && z < gate.z + 34) return true;
+    if (z > gate.z + 4 && z < gate.z + 32 && Math.abs(x - gate.x) < 7.5) return true;
     return Math.hypot(x - spawn[0], z - spawn[1]) < radius;
   };
   const clearOfTrack = (x, z, margin) => {
@@ -247,7 +264,7 @@ export function createOutdoorArea(scene, collision, config) {
   for (let attempt = 0; attempt < 1400 && trees.length < 60; attempt++) {
     const infield = trees.length < 14;
     const x = infield ? (random() * 2 - 1) * 46 : (random() < 0.5 ? -1 : 1) * (60 + random() * 30);
-    const z = infield ? 34 + random() * 90 : 20 + random() * 136;
+    const z = infield ? TRACK.centerZ - TRACK.innerZ + 8 + random() * 90 : fence.minZ - 3 + random() * (fence.maxZ - fence.minZ + 3);
     if (blockedSpot(x, z, 9)) continue;
     if (Math.abs(x) > 92 || z > 158) continue;
     const allowed = infield
@@ -259,15 +276,15 @@ export function createOutdoorArea(scene, collision, config) {
     trees.push({ x, z, s, sy: s * (0.9 + random() * 0.35), rotation: random() * Math.PI * 2 });
     collision.addBox(x, z, 1.0, 1.0, 'árvore do pátio');
   }
-  addInstanced(root, treeGeometry(), treeMaterial, trees, { name: 'árvores do pátio' });
+  addInstanced(root, treeGeometry(), treeMaterial, trees, { name: 'árvores do pátio', cell: 45 });
 
   const bushes = [];
   const bushGeometry = new THREE.IcosahedronGeometry(0.72, 0).scale(1, 0.72, 1);
   const bushMaterial = new THREE.MeshStandardMaterial({ color: '#5c8444', flatShading: true, roughness: 1 });
   for (let attempt = 0; attempt < 1400 && bushes.length < 120; attempt++) {
     const x = (random() * 2 - 1) * 66;
-    const z = 17 + random() * 126;
-    if (blockedSpot(x, z, 7) || Math.abs(x) > FENCE.maxX - 1.5 || z > FENCE.maxZ - 1.5) continue;
+    const z = fence.minZ + 1.5 + random() * (fence.maxZ - fence.minZ - 4);
+    if (blockedSpot(x, z, 7) || Math.abs(x) > fence.maxX - 1.5 || z > fence.maxZ - 1.5) continue;
     const o = roundedSdf(x, z, TRACK.outerX, TRACK.outerZ, TRACK.corner);
     const i = roundedSdf(x, z, TRACK.innerX, TRACK.innerZ, TRACK.corner);
     const nearOuter = o > 1.2 && o < 9;
@@ -276,32 +293,30 @@ export function createOutdoorArea(scene, collision, config) {
     if (bushes.some(b => Math.hypot(b.x - x, b.z - z) < 2.6)) continue;
     bushes.push({ x, z, s: 0.6 + random() * 1.1, sy: 0.5 + random() * 0.9, rotation: random() * Math.PI });
   }
-  addInstanced(root, bushGeometry, bushMaterial, bushes, { colors: ['#5c8444', '#6b9350', '#4e7539'], name: 'arbustos' });
+  addInstanced(root, bushGeometry, bushMaterial, bushes, { colors: ['#5c8444', '#6b9350', '#4e7539'], name: 'arbustos', cell: 45 });
 
   const rocks = [];
   for (let attempt = 0; attempt < 600 && rocks.length < 26; attempt++) {
-    const x = (random() * 2 - 1) * 63, z = 20 + random() * 120;
+    const x = (random() * 2 - 1) * 63, z = fence.minZ + 1.5 + random() * (fence.maxZ - fence.minZ - 5);
     if (blockedSpot(x, z, 6)) continue;
     if (roundedSdf(x, z, TRACK.outerX, TRACK.outerZ, TRACK.corner) < 2.5) continue;
     if (rocks.some(r => Math.hypot(r.x - x, r.z - z) < 5)) continue;
     rocks.push({ x, z, s: 0.4 + random() * 1.1, sy: 0.3 + random() * 0.6, rotation: random() * Math.PI });
   }
-  addInstanced(root, new THREE.DodecahedronGeometry(0.7, 0), new THREE.MeshStandardMaterial({ color: '#8b877b', flatShading: true, roughness: 1 }), rocks, { name: 'pedras' });
+  addInstanced(root, new THREE.DodecahedronGeometry(0.7, 0), new THREE.MeshStandardMaterial({ color: '#8b877b', flatShading: true, roughness: 1 }), rocks, { name: 'pedras', cell: 50 });
 
-  // Pilhas de pneus marcam as áreas externas do traçado.
+  // Pilhas de pneus marcam as áreas externas do traçado; o carro pode espalhá-las.
   const tireGeometry = new THREE.TorusGeometry(0.36, 0.13, 6, 12).rotateX(Math.PI / 2);
   const tireMaterial = new THREE.MeshStandardMaterial({ color: '#232626', roughness: 0.95 });
-  const stacks = [[-48, 34], [-44, 34], [-48, 126], [-44, 126], [42, 36], [46, 36], [42, 124], [46, 124], [-24, 31], [24, 31]];
-  const tires = [];
-  for (const [x, z] of stacks) {
-    for (let i = 0; i < 3; i++) tires.push({ x, y: 0.13 + i * 0.19, z, s: 1, rotation: i * 0.5 });
-    collision.addBox(x, z, 1.1, 1.1, 'pilha de pneus');
-  }
-  addInstanced(root, tireGeometry, tireMaterial, tires, { name: 'pneus de pista' });
+  const stacks = [[-48, 42], [-44, 42], [-48, 134], [-44, 134], [42, 44], [46, 44], [42, 132], [46, 132], [-24, 39], [24, 39]];
+  const tireStacks = stacks.map(([x, z]) => {
+    const collider = collision.addBox(x, z, 1.1, 1.1, 'pilha de pneus');
+    return new TireStack({ x, z, collider, geometry: tireGeometry, material: tireMaterial, root });
+  });
 
   // Postes e cones.
   const lampPoles = [], lampHeads = [];
-  for (const [x, z] of [[-66, 30], [66, 30], [-66, 82], [66, 82], [-66, 134], [66, 134]]) {
+  for (const [x, z] of [[-66, 38], [66, 38], [-66, 90], [66, 90], [-66, 142], [66, 142]]) {
     lampPoles.push({ x, y: 2.6, z, s: 1 });
     lampHeads.push({ x, y: 5.25, z, s: 1 });
     collision.addBox(x, z, 0.4, 0.4, 'poste do pátio');
@@ -311,20 +326,21 @@ export function createOutdoorArea(scene, collision, config) {
 
   const cones = [];
   for (const x of [gate.x - 5.2, gate.x + 5.2]) {
-    for (const z of [16.5, 19, 21.5, 24, 26.5, 29]) cones.push({ x, y: 0.24, z, s: 1 });
+    for (let z = gate.z + 1.7; z < gate.z + 14.5; z += 2.5) cones.push({ x, y: 0.24, z, s: 1 });
   }
   addInstanced(root, new THREE.ConeGeometry(0.18, 0.48, 8), new THREE.MeshStandardMaterial({ color: '#c8552e', roughness: 0.7 }), cones, { name: 'cones' });
 
   // Placa de entrada da pista.
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 1.35), new THREE.MeshStandardMaterial({ map: signTexture('PISTA DE TESTES'), roughness: 0.7, side: THREE.DoubleSide }));
-  sign.position.set(8, 2.5, 30.5);
+  sign.position.set(8, 2.5, 38.5);
   root.add(sign);
   const signPostMaterial = new THREE.MeshStandardMaterial({ color: '#5b6361', roughness: 0.6, metalness: 0.3 });
   for (const dx of [-2.2, 2.2]) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 0.12), signPostMaterial);
-    post.position.set(8 + dx, 1.3, 30.55); root.add(post);
+    post.position.set(8 + dx, 1.3, 38.55); root.add(post);
   }
-  collision.addBox(8, 30.55, 5.4, 0.4, 'placa da pista');
+  // O painel fica acima do carro e dos olhos; só os montantes bloqueiam.
+  for (const dx of [-2.2, 2.2]) collision.addBox(8 + dx, 38.55, 0.3, 0.3, 'montante da placa');
 
   // Horizonte: árvores distantes e colinas, mantidas mesmo de dentro da oficina.
   const distant = [];
@@ -332,26 +348,33 @@ export function createOutdoorArea(scene, collision, config) {
   const distantTrees = [];
   for (let attempt = 0; attempt < 260 && distantTrees.length < 40; attempt++) {
     const angle = random() * Math.PI * 2, radius = 105 + random() * 75;
-    const x = Math.cos(angle) * radius, z = 78 + Math.sin(angle) * radius;
+    const x = Math.cos(angle) * radius, z = TRACK.centerZ - 2 + Math.sin(angle) * radius;
+    // O backdrop fica visível mesmo de dentro da oficina; nada da linha distante
+    // pode cair sobre a planta do galpão.
+    if (Math.abs(x) < config.width / 2 + 6 && Math.abs(z) < config.depth / 2 + 6) continue;
     if (distantTrees.some(t => Math.hypot(t.x - x, t.z - z) < 12)) continue;
     distantTrees.push({ x, z, s: 2.2 + random() * 1.8, y: -0.04, rotation: random() * Math.PI });
   }
   addInstanced(backdrop, treeGeometry(), distantMaterial, distantTrees, { name: 'linha de árvores distante' });
   for (let i = 0; i < 7; i++) {
     const angle = (i / 7) * Math.PI * 2 + 0.3;
-    distant.push({ x: Math.cos(angle) * 215, z: 78 + Math.sin(angle) * 215, sx: 70 + (i % 3) * 20, sy: 18 + (i % 4) * 7, sz: 70 + (i % 2) * 25, rotation: angle });
+    distant.push({ x: Math.cos(angle) * 215, z: TRACK.centerZ - 2 + Math.sin(angle) * 215, sx: 70 + (i % 3) * 20, sy: 18 + (i % 4) * 7, sz: 70 + (i % 2) * 25, rotation: angle });
   }
   addInstanced(backdrop, new THREE.ConeGeometry(1, 1, 7), new THREE.MeshStandardMaterial({ color: '#78906b', flatShading: true, roughness: 1 }), distant, { name: 'colinas distantes' });
 
   const hemi = new THREE.HemisphereLight('#e3f2ff', '#7e8c60', 1.15);
   const sun = new THREE.DirectionalLight('#fff3dc', 2.4);
-  sun.position.set(58, 92, 18); sun.target.position.set(0, 0, 78); sun.castShadow = false;
+  sun.position.set(58, 92, 18); sun.target.position.set(0, 0, TRACK.centerZ - 2); sun.castShadow = false;
   root.add(hemi, sun, sun.target);
 
   return {
     root,
     backdrop,
     lights: { hemi, sun },
+    stacks: tireStacks,
+    update: dt => {
+      for (const stack of tireStacks) stack.update(dt);
+    },
     layout: {
       spawn: [spawn[0], spawn[1]],
       heading: config.driving?.heading ?? Math.PI,

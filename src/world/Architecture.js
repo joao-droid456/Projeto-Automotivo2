@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { geometryKit } from './GeometryKit.js';
+import { SlidingGate } from './SlidingGate.js';
 
 export function buildArchitecture(root, m, collision, config) {
   const { width: w, depth: d, height: eave } = config;
@@ -58,14 +59,32 @@ export function buildArchitecture(root, m, collision, config) {
     const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: false });
     const mesh = new THREE.Mesh(geometry, m.wall); mesh.position.z = z - 0.11; root.add(mesh);
   }
-  // Portão de correr recolhido sobre a parede: o vão fica livre para o carro.
-  const openX = gate.x + gate.width + 0.12;
-  box('portão de correr aberto', [gate.width, gate.height, 0.1], [openX, gate.height / 2, gate.z], m.gate);
-  for (let x = openX - gate.width / 2; x < openX + gate.width / 2; x += 0.075) repeat([0.016, gate.height, 0.025], [x, gate.height / 2, gate.z - 0.065], m.frame);
-  for (const y of [0.05, gate.height * 0.45, gate.height]) box('travessa do portão', [gate.width + 0.1, 0.07, 0.05], [openX, y, gate.z - 0.08], m.frame);
-  box('trilho superior do portão', [gate.width * 2.1, 0.07, 0.12], [gate.x + gate.width * 0.55, gate.height + 0.14, gate.z + 0.02], m.steel);
-  box('batente do portão', [0.14, gate.height + 0.2, 0.16], [gate.x - gate.width / 2 - 0.05, (gate.height + 0.2) / 2, gate.z + 0.02], m.steel);
-  for (const dx of [0.4, gate.width + 0.2]) box('roldana do portão', [0.12, 0.12, 0.12], [gate.x + dx, gate.height + 0.04, gate.z + 0.02], m.metal);
+  // Faixa pintada lavável no interior: o reboco branco fica acima, a luva escura
+  // fecha a transição e o rodapé já existente cobre a base, como nos galpões usados.
+  const bandBase = 0.13, bandTop = Math.min(2.2, bottom - 0.3);
+  const bandHeight = bandTop - bandBase, bandY = (bandTop + bandBase) / 2, trimY = bandTop + 0.03;
+  const proud = 0.006;
+  box('faixa pintada oeste', [0.012, bandHeight, d], [-half + 0.11 + proud, bandY, 0], m.wallBand);
+  box('luva da faixa oeste', [0.016, 0.06, d], [-half + 0.11 + proud, trimY, 0], m.wallTrim);
+  box('faixa pintada leste', [0.012, bandHeight, d], [half - 0.11 - proud, bandY, 0], m.wallBand);
+  box('luva da faixa leste', [0.016, 0.06, d], [half - 0.11 - proud, trimY, 0], m.wallTrim);
+  box('faixa pintada norte', [w, bandHeight, 0.012], [0, bandY, -d / 2 + 0.11 + proud], m.wallBand);
+  box('luva da faixa norte', [w, 0.06, 0.016], [0, trimY, -d / 2 + 0.11 + proud], m.wallTrim);
+  const gateLeft = gate.x - gate.width / 2, gateRight = gate.x + gate.width / 2, southZ = d / 2 - 0.11 - proud;
+  if (gateLeft + half > 0.02) {
+    const cx = (gateLeft - half) / 2;
+    box('faixa pintada empena oeste', [gateLeft + half, bandHeight, 0.012], [cx, bandY, southZ], m.wallBand);
+    box('luva da faixa empena oeste', [gateLeft + half, 0.06, 0.016], [cx, trimY, southZ], m.wallTrim);
+  }
+  if (half - gateRight > 0.02) {
+    const cx = (gateRight + half) / 2;
+    box('faixa pintada empena leste', [half - gateRight, bandHeight, 0.012], [cx, bandY, southZ], m.wallBand);
+    box('luva da faixa empena leste', [half - gateRight, 0.06, 0.016], [cx, trimY, southZ], m.wallTrim);
+  }
+  // Portão de correr fechado no vão; o volante ao lado (GateMechanism) o desliza.
+  box('trilho superior do portão', [gate.width * 2.1, 0.07, 0.12], [gate.x + gate.width * 0.55, gate.height + 0.12, gate.z - 0.28], m.steel);
+  box('batente do portão', [0.14, gate.height + 0.2, 0.16], [gate.x - gate.width / 2 - 0.05, (gate.height + 0.2) / 2, gate.z - 0.16], m.steel);
+  const slidingGate = new SlidingGate({ gate, materials: m, collision, parent: root });
   // Duas águas separadas pela faixa zenital: sem laje plana escondendo a estrutura.
   for (const side of [-1, 1]) {
     const centerX = side * (half + slot) / 2;
@@ -98,5 +117,5 @@ export function buildArchitecture(root, m, collision, config) {
     beam('travessa zenital', [-slot, roofY(slot) - 0.85, z], [slot, roofY(slot) - 0.85, z], 0.065, m.steel);
   }
   kit.flush();
-  return { ...kit, roofY };
+  return { ...kit, roofY, slidingGate };
 }

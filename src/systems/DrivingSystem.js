@@ -5,7 +5,10 @@ import { SkidMarks } from '../objects/SkidMarks.js';
 import { DriftSmoke } from '../objects/DriftSmoke.js';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-const CAR_RADIUS = 1.15;
+// Cápsula de três discos alinhada ao rumo: cobre 4,5 m × 1,9 m sem sobra no centro.
+const CAR_HALF_WIDTH = 0.95;
+const CAR_SAMPLES = [-1.3, 0, 1.3];
+const CAR_BOX = CAR_HALF_WIDTH * 2;
 const CRASH_MIN_KMH = 25;
 const LIMP_DAMAGE = 0.62;
 const LIMP_KMH = 55;
@@ -34,7 +37,8 @@ export class DrivingSystem {
     this.shake = 0;
     this.onCrash = null;
     this.onRepair = null;
-    this.collider = engine.collision.addBox(spawn[0], spawn[1], 2.1, 4.5, 'carro-dirigivel');
+    this.onTireKnock = null;
+    this.colliders = CAR_SAMPLES.map(() => engine.collision.addBox(spawn[0], spawn[1], CAR_BOX, CAR_BOX, 'carro-dirigivel'));
     this.applyPose();
     this.updateCollider();
   }
@@ -49,15 +53,61 @@ export class DrivingSystem {
   }
 
   updateCollider() {
-    Object.assign(this.collider, {
-      minX: this.motion.x - 1.05, maxX: this.motion.x + 1.05,
-      minZ: this.motion.z - 2.25, maxZ: this.motion.z + 2.25,
+    const sin = Math.sin(this.motion.heading), cos = Math.cos(this.motion.heading);
+    CAR_SAMPLES.forEach((offset, index) => {
+      const box = this.colliders[index];
+      const x = this.motion.x + sin * offset, z = this.motion.z + cos * offset;
+      box.minX = x - CAR_BOX / 2; box.maxX = x + CAR_BOX / 2;
+      box.minZ = z - CAR_BOX / 2; box.maxZ = z + CAR_BOX / 2;
     });
+  }
+
+  setCollidersEnabled(enabled) {
+    for (const box of this.colliders) box.enabled = enabled;
+  }
+
+  carBlocked(x, z) {
+    const sin = Math.sin(this.motion.heading), cos = Math.cos(this.motion.heading);
+    return CAR_SAMPLES.some(offset =>
+      this.engine.collision.blocked(x + sin * offset, z + cos * offset, CAR_HALF_WIDTH));
+  }
+
+  // Mesmo deslizamento do CollisionSystem, testando os três discos a cada subpasso.
+  moveCar(position, dx, dz) {
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (CAR_HALF_WIDTH * 0.45)));
+    let blocked = false;
+    for (let i = 0; i < steps; i++) {
+      if (dx !== 0) {
+        if (!this.carBlocked(position.x + dx / steps, position.z)) position.x += dx / steps;
+        else blocked = true;
+      }
+      if (dz !== 0) {
+        if (!this.carBlocked(position.x, position.z + dz / steps)) position.z += dz / steps;
+        else blocked = true;
+      }
+    }
+    return blocked;
   }
 
   isNearby() {
     this.engine.camera.getWorldPosition(this.playerPosition);
     return Math.hypot(this.playerPosition.x - this.motion.x, this.playerPosition.z - this.motion.z) < 4.4;
+  }
+
+  tireStackAt(x, z) {
+    const stacks = this.engine.outdoor?.stacks;
+    if (!stacks) return null;
+    const sin = Math.sin(this.motion.heading), cos = Math.cos(this.motion.heading);
+    for (const stack of stacks) {
+      if (!stack.collider.enabled) continue;
+      const box = stack.collider;
+      for (const offset of CAR_SAMPLES) {
+        const px = x + sin * offset, pz = z + cos * offset;
+        const dx = px - clamp(px, box.minX, box.maxX), dz = pz - clamp(pz, box.minZ, box.maxZ);
+        if (dx * dx + dz * dz <= CAR_HALF_WIDTH * CAR_HALF_WIDTH) return stack;
+      }
+    }
+    return null;
   }
 
   readInput() {
@@ -87,7 +137,17 @@ export class DrivingSystem {
     const movedX = this.motion.x - previousX, movedZ = this.motion.z - previousZ;
     const impactSpeed = this.motion.speed;
     this.probe.set(previousX, 0, previousZ);
-    const blocked = this.engine.collision.move(this.probe, movedX, movedZ, CAR_RADIUS);
+    let blocked = this.moveCar(this.probe, movedX, movedZ);
+    if (blocked) {
+      // Pilhas de pneus cedem ao impacto: os pneus voam e o carro segue sem amassar.
+      const stack = this.tireStackAt(previousX + movedX, previousZ + movedZ);
+      if (stack) {
+        stack.knock(movedX, movedZ, impactSpeed);
+        this.onTireKnock?.(impactSpeed);
+        this.probe.set(previousX, 0, previousZ);
+        blocked = this.moveCar(this.probe, movedX, movedZ);
+      }
+    }
     if (blocked) {
       const h = Math.min(dt, 0.05);
       this.motion.x = this.probe.x; this.motion.z = this.probe.z;
@@ -211,7 +271,7 @@ export class DrivingSystem {
     if (this.active || !this.isNearby()) return false;
     this.active = true;
     this.nearby = false;
-    this.collider.enabled = false;
+    this.setCollidersEnabled(false);
     this.engine.controls.clear();
     this.engine.vrMovement?.reset();
     this.motion.vx = this.motion.vz = 0;
@@ -237,7 +297,7 @@ export class DrivingSystem {
     this.motion.vx = this.motion.vz = 0;
     this.motion.syncAxes();
     this.car.update(0, { speed: 0, steer: 0 });
-    this.collider.enabled = true;
+    this.setCollidersEnabled(true);
     this.updateCollider();
     this.engine.controls.clear();
     this.engine.vrMovement?.reset();
@@ -266,7 +326,7 @@ export class DrivingSystem {
     this.active = false;
     this.motion.vx = this.motion.vz = 0;
     this.motion.syncAxes();
-    this.collider.enabled = true;
+    this.setCollidersEnabled(true);
     this.updateCollider();
     this.touchHandbrake = false;
   }
@@ -282,7 +342,7 @@ export class DrivingSystem {
     this.motion.setPose(spawn[0], spawn[1], heading);
     this.motion.maxSpeed = this.baseMaxSpeed;
     this.car.resetDamage();
-    this.collider.enabled = true;
+    this.setCollidersEnabled(true);
     this.applyPose();
     this.updateCollider();
     this.car.update(0, { speed: 0, steer: 0 });
