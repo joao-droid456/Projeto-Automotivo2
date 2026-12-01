@@ -1,5 +1,7 @@
 const keys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
 const actions = new Set(['KeyE', 'KeyR']);
+const inputRefreshMs = 300;
+const inputExpiryMs = 1200;
 
 async function makeCode(peer, description) {
   await peer.setLocalDescription(description);
@@ -46,7 +48,7 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
     <button type="button" data-connect>${host ? 'Gerar resposta' : 'Conectar'}</button>
     <button type="button" data-copy>Copiar código</button>
     <button type="button" data-close>Encerrar</button>
-    ${host ? '' : '<video autoplay playsinline tabindex="0" aria-label="Cena do jogo. Use WASD para andar e clique para interagir."></video>'}
+    ${host ? '' : '<video autoplay muted playsinline tabindex="0" aria-label="Cena do jogo. Use WASD para andar e clique para interagir."></video>'}
   `;
   const [received, outgoing] = dialog.querySelectorAll('textarea');
   const status = dialog.querySelector('[role="status"]');
@@ -57,13 +59,17 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
   let stream;
   let channel;
   let closed = false;
+  let inputTimer;
 
   function release() {
-    for (const code of held) {
-      if (host) input.onKeyUp({ code });
-      else send('up', code);
+    clearTimeout(inputTimer);
+    if (host) {
+      for (const code of held) input.onKeyUp({ code });
+      held.clear();
+    } else if (held.size) {
+      held.clear();
+      publishKeys();
     }
-    held.clear();
   }
 
   function close() {
@@ -81,6 +87,23 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
 
   function send(type, code) {
     if (channel?.readyState === 'open') channel.send(JSON.stringify({ type, code }));
+  }
+
+  function publishKeys() {
+    send('keys', [...held]);
+    clearTimeout(inputTimer);
+    if (held.size) inputTimer = setTimeout(publishKeys, inputRefreshMs);
+  }
+
+  function updateRemoteKeys(codes) {
+    if (!Array.isArray(codes) || codes.length > keys.size || codes.some(code => !keys.has(code))) return;
+    const next = new Set(codes);
+    for (const code of held) if (!next.has(code)) input.onKeyUp({ code });
+    for (const code of next) if (!held.has(code)) input.onKeyDown({ code });
+    held.clear();
+    for (const code of next) held.add(code);
+    clearTimeout(inputTimer);
+    if (held.size) inputTimer = setTimeout(release, inputExpiryMs);
   }
 
   function bindChannel(next) {
@@ -109,12 +132,8 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
           return;
         }
         const { type, code } = message ?? {};
-        if (keys.has(code)) {
-          if (type === 'down') {
-            held.add(code);
-            input.onKeyDown({ code });
-          } else if (type === 'up' && held.delete(code)) input.onKeyUp({ code });
-        } else if (type === 'action' && actions.has(code)) input.onKeyDown({ code });
+        if (type === 'keys') updateRemoteKeys(code);
+        else if (type === 'action' && actions.has(code)) input.onKeyDown({ code });
       },
       { signal },
     );
@@ -199,7 +218,13 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
       () => work(() => peer.setRemoteDescription(parseCode(received.value, 'answer'))),
       { signal },
     );
-    video.addEventListener('pointerdown', () => send('action', 'KeyE'), { signal });
+    video.addEventListener(
+      'pointerdown',
+      event => {
+        if (event.button === 0 && event.isPrimary !== false) send('action', 'KeyE');
+      },
+      { signal },
+    );
     video.addEventListener(
       'keydown',
       event => {
@@ -208,7 +233,7 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
         if (event.repeat) return;
         if (keys.has(event.code)) {
           held.add(event.code);
-          send('down', event.code);
+          publishKeys();
         } else send('action', event.code);
       },
       { signal },
@@ -216,12 +241,19 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
     video.addEventListener(
       'keyup',
       event => {
-        if (held.delete(event.code)) send('up', event.code);
+        if (held.delete(event.code)) publishKeys();
       },
       { signal },
     );
     video.addEventListener('blur', release, { signal });
     window.addEventListener('blur', release, { signal });
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) release();
+      },
+      { signal },
+    );
   }
   window.addEventListener('pagehide', close, { signal });
   return close;
