@@ -1,3 +1,5 @@
+import { decodePairingCode, encodePairingCode } from './PairingCode.js';
+
 const keys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
 const actions = new Set(['KeyE', 'KeyR']);
 const inputRefreshMs = 300;
@@ -20,14 +22,7 @@ async function makeCode(peer, description) {
       check();
     });
   }
-  return JSON.stringify(peer.localDescription);
-}
-
-function parseCode(text, type) {
-  const code = JSON.parse(text);
-  if (code?.type !== type || typeof code.sdp !== 'string' || code.sdp.length > 50000)
-    throw new Error('Código de pareamento inválido.');
-  return { type, sdp: code.sdp };
+  return encodePairingCode(peer.localDescription);
 }
 
 export function openPhoneLink({ canvas, input, onClose } = {}) {
@@ -40,19 +35,35 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
   const dialog = document.createElement('dialog');
   dialog.className = 'phone-link';
   dialog.innerHTML = `
-    <h2>${host ? 'Compartilhar com o PC' : 'Conectar ao celular'}</h2>
-    <p>${host ? 'Cole o convite gerado no PC e leve a resposta de volta.' : 'Envie o convite ao celular e cole a resposta recebida.'}</p>
-    <label>Código recebido<textarea rows="3" maxlength="50000"></textarea></label>
-    <label>Código para enviar<textarea rows="3" readonly></textarea></label>
-    <p role="status"></p>
-    <button type="button" data-connect>${host ? 'Gerar resposta' : 'Conectar'}</button>
-    <button type="button" data-copy>Copiar código</button>
-    <button type="button" data-close>Encerrar</button>
+    <header class="phone-link-header">
+      <h2 id="phone-link-title">${host ? 'Compartilhar a oficina' : 'Ver a oficina do celular'}</h2>
+      <button type="button" data-close aria-label="Encerrar conexão">Fechar</button>
+    </header>
+    <section class="phone-link-pairing">
+      <p>${host ? 'Cole o convite que aparece no PC. Depois envie a resposta de volta ao PC.' : 'Copie o convite para o celular. Depois cole aqui a resposta que ele gerar.'}</p>
+      <div class="phone-link-steps">
+        <div class="phone-link-receive">
+          <label for="pairing-received">${host ? 'Convite do PC' : 'Resposta do celular'}</label>
+          <textarea id="pairing-received" rows="3" maxlength="70000" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="${host ? 'OFICINA-CONVITE-…' : 'OFICINA-RESPOSTA-…'}"></textarea>
+          <button type="button" data-connect disabled>${host ? 'Gerar resposta' : 'Conectar ao celular'}</button>
+        </div>
+        <div class="phone-link-send">
+          <label for="pairing-outgoing">${host ? 'Resposta para o PC' : 'Convite para o celular'}</label>
+          <textarea id="pairing-outgoing" rows="3" readonly></textarea>
+          <button type="button" data-copy disabled>${host ? 'Copiar resposta' : 'Copiar convite'}</button>
+        </div>
+      </div>
+      <p role="status"></p>
+    </section>
     ${host ? '' : '<video autoplay muted playsinline tabindex="0" aria-label="Cena do jogo. Use WASD para andar e clique para interagir."></video>'}
   `;
-  const [received, outgoing] = dialog.querySelectorAll('textarea');
+  dialog.setAttribute('aria-labelledby', 'phone-link-title');
+  if (!host) dialog.querySelector('.phone-link-steps').prepend(dialog.querySelector('.phone-link-send'));
+  const received = dialog.querySelector('#pairing-received');
+  const outgoing = dialog.querySelector('#pairing-outgoing');
   const status = dialog.querySelector('[role="status"]');
   const connect = dialog.querySelector('[data-connect]');
+  const copy = dialog.querySelector('[data-copy]');
   const video = dialog.querySelector('video');
   const peer = new globalThis.RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
   const held = new Set();
@@ -139,27 +150,45 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
     );
   }
 
-  async function work(task) {
-    connect.disabled = true;
+  let busy = false;
+  const refreshButtons = () => {
+    connect.disabled = busy || !received.value.trim() || (host ? Boolean(outgoing.value) : !outgoing.value);
+    copy.disabled = !outgoing.value;
+  };
+  received.addEventListener('input', refreshButtons, { signal });
+
+  async function work(task, nextStatus) {
+    if (busy) return;
+    busy = true;
+    status.classList.remove('phone-link-error');
+    refreshButtons();
     status.textContent = 'Preparando conexão…';
     try {
       await task();
-      if (!closed) status.textContent = 'Aguardando o outro aparelho.';
+      if (!closed) status.textContent = nextStatus;
     } catch (error) {
-      if (!closed) status.textContent = error.message || 'Falha ao conectar.';
+      if (!closed) {
+        status.classList.add('phone-link-error');
+        status.textContent =
+          error.name === 'Error' || error instanceof SyntaxError
+            ? error.message
+            : 'O navegador recusou a conexão. Feche a janela nos dois aparelhos e gere um novo convite.';
+      }
     } finally {
-      if (!closed) connect.disabled = false;
+      busy = false;
+      if (!closed) refreshButtons();
     }
   }
 
   dialog.querySelector('[data-close]').addEventListener('click', close, { signal });
-  dialog.querySelector('[data-copy]').addEventListener(
+  copy.addEventListener(
     'click',
     async () => {
       if (!outgoing.value) return;
       try {
         await navigator.clipboard.writeText(outgoing.value);
-        status.textContent = 'Código copiado.';
+        status.classList.remove('phone-link-error');
+        status.textContent = host ? 'Resposta copiada. Cole no PC.' : 'Convite copiado. Cole no celular.';
       } catch {
         outgoing.select();
         status.textContent = 'Copie o texto selecionado.';
@@ -185,19 +214,20 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
   document.body.append(dialog);
   dialog.showModal();
   if (host) {
+    status.textContent = 'Aguardando o convite gerado no PC.';
     peer.addEventListener('datachannel', event => bindChannel(event.channel), { signal });
     connect.addEventListener(
       'click',
       () =>
         work(async () => {
-          const offer = parseCode(received.value, 'offer');
+          const offer = decodePairingCode(received.value, 'offer');
           if (peer.signalingState !== 'stable' || stream)
             throw new Error('Encerre a sessão para trocar de convite.');
           await peer.setRemoteDescription(offer);
           stream = canvas.captureStream(24);
           for (const track of stream.getVideoTracks()) peer.addTrack(track, stream);
           outgoing.value = await makeCode(peer, await peer.createAnswer());
-        }),
+        }, 'Copie a resposta e cole no PC.'),
       { signal },
     );
   } else {
@@ -212,10 +242,14 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
     );
     work(async () => {
       outgoing.value = await makeCode(peer, await peer.createOffer());
-    });
+    }, 'Copie o convite e cole no celular.');
     connect.addEventListener(
       'click',
-      () => work(() => peer.setRemoteDescription(parseCode(received.value, 'answer'))),
+      () =>
+        work(
+          () => peer.setRemoteDescription(decodePairingCode(received.value, 'answer')),
+          'Conectando ao celular…',
+        ),
       { signal },
     );
     video.addEventListener(

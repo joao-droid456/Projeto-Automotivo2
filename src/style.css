@@ -16,5 +16,15 @@
 .phone-link textarea{resize:vertical;background:#0c1720;color:inherit}
 .phone-link video{display:none}
 .phone-link-playing{width:min(1200px,96vw)}
-.phone-link-playing > :not(video):not([data-close]){display:none}
+.phone-link-playing .phone-link-pairing{display:none}
 .phone-link-playing video{display:block;width:100%;max-height:75dvh;margin-top:10px;background:#000}
+.phone-link-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.phone-link-header h2{font-size:clamp(18px,4vw,24px);margin:0}
+.phone-link-header button{padding:8px 12px}
+.phone-link-pairing>p{font-size:14px;line-height:1.5;color:#bdcbd4}
+.phone-link-steps{display:grid;gap:12px}
+.phone-link-steps>div{min-width:0;padding:12px;border:1px solid #ffffff25;border-radius:6px;background:#101b26}
+.phone-link textarea{padding:8px;border:1px solid #ffffff35;border-radius:4px;font-family:monospace;overflow-wrap:anywhere}
+.phone-link button[data-connect],.phone-link button[data-copy]{background:#25465c;border-color:#5a8098;padding:8px 12px}
+.phone-link button:disabled{opacity:.45}
+.phone-link .phone-link-error{color:#ffc6b8}
