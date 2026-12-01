@@ -11,8 +11,11 @@ async function pairing(route, body, signal) {
     signal,
   });
   const data = await response.json().catch(() => null);
-  if (!data) throw new Error('Abra o celular e o PC pelo endereço de teste do jogo.');
-  if (!response.ok) throw new Error(data.error || 'Falha no pareamento.');
+  if (!response.ok || !data) {
+    const error = new Error(data?.error || 'O servidor de pareamento está indisponível.');
+    error.retryable = response.status >= 500;
+    throw error;
+  }
   return data;
 }
 
@@ -28,7 +31,7 @@ async function prepareDescription(peer, description) {
       const check = () => {
         if (peer.iceGatheringState === 'complete') done();
       };
-      const timer = setTimeout(done, 5000);
+      const timer = setTimeout(done, 8000);
       peer.addEventListener('icegatheringstatechange', check);
       check();
     });
@@ -86,7 +89,9 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
   const codeInput = dialog.querySelector('input');
   const connect = dialog.querySelector('[data-connect]');
   const video = dialog.querySelector('video');
-  const peer = new globalThis.RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  const peer = new globalThis.RTCPeerConnection({
+    iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }],
+  });
   const held = new Set();
   const pointerKeys = new Map();
   let stream;
@@ -94,6 +99,9 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
   let closed = false;
   let inputTimer;
   let pollTimer;
+  let connectionTimer;
+  let pollFailures = 0;
+  let connectionFailed = false;
   let room;
 
   function release() {
@@ -114,6 +122,7 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
     release();
     abort.abort();
     clearTimeout(pollTimer);
+    clearTimeout(connectionTimer);
     if (room) pairing('cancel', room).catch(() => {});
 
     channel?.close();
@@ -151,6 +160,7 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
     channel.addEventListener(
       'open',
       () => {
+        clearTimeout(connectionTimer);
         if (host) dialog.close();
         else {
           dialog.classList.add('phone-link-playing');
@@ -159,7 +169,7 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
       },
       { signal },
     );
-    channel.addEventListener('close', close, { signal });
+    channel.addEventListener('close', showVideoFailure, { signal });
     if (!host) return;
     channel.addEventListener(
       'message',
@@ -179,6 +189,27 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
     );
   }
 
+  function showVideoFailure() {
+    if (closed || connectionFailed) return;
+    connectionFailed = true;
+    clearTimeout(connectionTimer);
+    release();
+    peer.close();
+    for (const track of stream?.getTracks() ?? []) track.stop();
+    dialog.classList.remove('phone-link-playing', 'phone-link-expanded');
+    if (!dialog.open) dialog.showModal();
+    showError(
+      new Error(
+        'O vídeo não conseguiu conectar ou a conexão caiu. Use a mesma rede Wi-Fi nos dois aparelhos e gere um novo código.',
+      ),
+    );
+  }
+
+  function watchVideoConnection() {
+    clearTimeout(connectionTimer);
+    connectionTimer = setTimeout(showVideoFailure, 25000);
+  }
+
   function showError(error) {
     if (closed) return;
     status.classList.add('phone-link-error');
@@ -192,14 +223,20 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
     if (closed) return;
     try {
       const { answer } = await pairing('status', room, signal);
+      pollFailures = 0;
       if (answer) {
         await peer.setRemoteDescription(answer);
-        status.textContent = 'Conectando ao celular…';
+        status.textContent = 'Código aceito. Abrindo o vídeo…';
+        if (channel?.readyState !== 'open') watchVideoConnection();
       } else {
         pollTimer = setTimeout(pollAnswer, 900);
       }
     } catch (error) {
-      showError(error);
+      if (closed) return;
+      if ((error.retryable || error.name === 'TypeError') && ++pollFailures <= 8) {
+        status.textContent = 'Reconectando ao servidor de pareamento…';
+        pollTimer = setTimeout(pollAnswer, 1200);
+      } else showError(error);
     }
   }
 
@@ -215,7 +252,14 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
   peer.addEventListener(
     'connectionstatechange',
     () => {
-      if (['failed', 'closed', 'disconnected'].includes(peer.connectionState)) close();
+      if (closed || connectionFailed) return;
+      if (peer.connectionState === 'failed') showVideoFailure();
+      else if (peer.connectionState === 'disconnected') {
+        release();
+        watchVideoConnection();
+      } else if (peer.connectionState === 'connected' && channel?.readyState === 'open') {
+        clearTimeout(connectionTimer);
+      }
     },
     { signal },
   );
@@ -239,6 +283,7 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
           for (const track of stream.getVideoTracks()) peer.addTrack(track, stream);
           const answer = await prepareDescription(peer, await peer.createAnswer());
           await pairing('answer', { code, claim, answer }, signal);
+          if (channel?.readyState !== 'open') watchVideoConnection();
         } catch (error) {
           showError(error);
           if (!closed && !peer.remoteDescription) connect.disabled = false;
