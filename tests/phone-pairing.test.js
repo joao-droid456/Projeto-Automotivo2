@@ -33,7 +33,8 @@ test('o código curto vincula uma resposta a um PC e um celular autorizados', as
   assert.equal(missing.status, 404);
   const room = await post('/create', { offer });
   assert.equal(room.status, 201);
-  const { code, token } = room.body;
+  const { code, token, expiresInMs } = room.body;
+  assert.equal(expiresInMs, 5 * 60 * 1000);
   assert.match(code, /^\d{6}$/);
   assert.equal((await post('/status', { code })).status, 403);
   const joined = await post('/join', { code });

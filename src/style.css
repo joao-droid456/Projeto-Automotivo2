@@ -36,3 +36,6 @@
 .phone-link-expanded .phone-link-header{position:absolute;inset:10px 10px auto auto;z-index:1}
 .phone-link-expanded .phone-link-header h2{display:none}
 .phone-link-expanded .phone-link-header button{background:#18232e}
+.phone-link-renew{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+.phone-link-renew [role=timer]{font-variant-numeric:tabular-nums;color:#ffe3aa}
+.phone-link-renew button{min-height:44px;background:#25465c;border-color:#5a8098}

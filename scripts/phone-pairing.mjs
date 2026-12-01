@@ -56,7 +56,7 @@ export function phonePairing() {
           } while (rooms.has(code));
           const token = randomUUID();
           rooms.set(code, { offer: body.offer, token, expires: now + roomLifetime });
-          return send(201, { code, token });
+          return send(201, { code, token, expiresInMs: roomLifetime });
         }
 
         const room = rooms.get(body.code);

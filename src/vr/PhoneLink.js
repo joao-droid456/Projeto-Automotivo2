@@ -39,7 +39,7 @@ async function prepareDescription(peer, description) {
   return peer.localDescription.toJSON();
 }
 
-export function openPhoneLink({ canvas, input, onClose } = {}) {
+export function openPhoneLink({ canvas, input, onClose, onRenew } = {}) {
   const host = Boolean(canvas);
   if (!globalThis.RTCPeerConnection || (host && !canvas.captureStream))
     throw new Error('Este navegador não oferece o espelhamento do jogo.');
@@ -59,6 +59,15 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
         host
           ? '<form data-pair-form><label for="pairing-code">Código do PC</label><input id="pairing-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required><button type="submit" data-connect>Conectar</button></form>'
           : '<output class="phone-link-code" aria-label="Código para digitar no celular">••••••</output>'
+      }
+      ${
+        host
+          ? ''
+          : `
+        <div class="phone-link-renew">
+          <span data-expiration hidden>Expira em <strong role="timer">05:00</strong></span>
+          <button type="button" data-renew>Gerar novo código</button>
+        </div>`
       }
       <p role="status"></p>
     </section>
@@ -89,6 +98,8 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
   const codeInput = dialog.querySelector('input');
   const connect = dialog.querySelector('[data-connect]');
   const video = dialog.querySelector('video');
+  const expiration = dialog.querySelector('[data-expiration]');
+  const clock = expiration?.querySelector('[role="timer"]');
   const peer = new globalThis.RTCPeerConnection({
     iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }],
   });
@@ -99,6 +110,8 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
   let closed = false;
   let inputTimer;
   let pollTimer;
+  let countdown;
+  let codeExpired = false;
   let connectionTimer;
   let pollFailures = 0;
   let connectionFailed = false;
@@ -122,6 +135,7 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
     release();
     abort.abort();
     clearTimeout(pollTimer);
+    window.clearInterval(countdown);
     clearTimeout(connectionTimer);
     if (room) pairing('cancel', room).catch(() => {});
 
@@ -219,12 +233,33 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
         : 'O navegador recusou a conexão. Feche a janela e gere um novo código no computador.';
   }
 
+  function startCountdown() {
+    const deadline = performance.now() + (room.expiresInMs ?? 300000);
+    expiration.hidden = false;
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+      const minutes = String(Math.floor(remaining / 60)).padStart(2, '0');
+      const seconds = String(remaining % 60).padStart(2, '0');
+      clock.textContent = `${minutes}:${seconds}`;
+      if (remaining) return;
+      codeExpired = true;
+      window.clearInterval(countdown);
+      clearTimeout(pollTimer);
+      showError(new Error('O código expirou. Clique em Gerar novo código para tentar novamente.'));
+    };
+    countdown = window.setInterval(tick, 250);
+    tick();
+  }
+
   async function pollAnswer() {
-    if (closed) return;
+    if (closed || codeExpired) return;
     try {
       const { answer } = await pairing('status', room, signal);
+      if (closed || codeExpired) return;
       pollFailures = 0;
       if (answer) {
+        window.clearInterval(countdown);
+        expiration.hidden = true;
         await peer.setRemoteDescription(answer);
         status.textContent = 'Código aceito. Abrindo o vídeo…';
         if (channel?.readyState !== 'open') watchVideoConnection();
@@ -232,7 +267,7 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
         pollTimer = setTimeout(pollAnswer, 900);
       }
     } catch (error) {
-      if (closed) return;
+      if (closed || codeExpired) return;
       if ((error.retryable || error.name === 'TypeError') && ++pollFailures <= 8) {
         status.textContent = 'Reconectando ao servidor de pareamento…';
         pollTimer = setTimeout(pollAnswer, 1200);
@@ -301,6 +336,16 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
       },
       { signal },
     );
+    const renew = dialog.querySelector('[data-renew]');
+    renew.addEventListener(
+      'click',
+      () => {
+        close();
+        if (onRenew) onRenew();
+        else openPhoneLink({ onClose });
+      },
+      { signal },
+    );
     status.textContent = 'Gerando código…';
     (async () => {
       const offer = await prepareDescription(peer, await peer.createOffer());
@@ -310,7 +355,8 @@ export function openPhoneLink({ canvas, input, onClose } = {}) {
         return;
       }
       dialog.querySelector('output').textContent = room.code;
-      status.textContent = 'Aguardando o celular. O código vale por cinco minutos.';
+      status.textContent = 'Aguardando o celular.';
+      startCountdown();
       pollAnswer();
     })().catch(showError);
     const stage = dialog.querySelector('.phone-link-stage');

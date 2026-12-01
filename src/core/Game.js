@@ -537,6 +537,7 @@ export function createGame(root) {
           closePhoneLink = openPhoneLink({
             canvas: host ? engine.renderer.domElement : undefined,
             input: host ? engine.vr.input : undefined,
+            onRenew: host ? undefined : () => pairPhone(false),
             onClose: () => {
               closePhoneLink = undefined;
             },
