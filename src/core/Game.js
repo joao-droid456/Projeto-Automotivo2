@@ -14,6 +14,7 @@ import { InspectionSession } from '../systems/InspectionSession.js';
 import { InspectionPanel } from '../ui/InspectionPanel.js';
 import { BenchEngine } from '../objects/BenchEngine.js';
 import { BenchEngineSession } from '../systems/BenchEngineSession.js';
+import { openPhoneLink } from '../vr/PhoneLink.js';
 import { CarRepairTool } from '../systems/CarRepairTool.js';
 import '../ui/oil-change.css';
 import '../ui/inspection.css';
@@ -47,6 +48,7 @@ export function createGame(root) {
   let resetTouch = () => {};
   let vrExitPromise = null;
   let vrBusy = false;
+  let closePhoneLink;
   let suppressVRPause = false;
   const setHint = text => {
     const hint = root.querySelector('.desktop-hint');
@@ -77,6 +79,7 @@ export function createGame(root) {
     engine.vrMovement.reset();
     engine.onVRInteract = () => openEquipment();
     engine.onVRExit = () => {
+      closePhoneLink?.();
       document.body.classList.remove('vr-active');
       ui.$('phone-view-controls').hidden = true;
       if (state === 'playing' && !suppressVRPause) pause();
@@ -525,6 +528,25 @@ export function createGame(root) {
         if (entering) entering.then(enterVR);
         else enterVR();
       });
+      const pairPhone = host => {
+        if (closePhoneLink) {
+          closePhoneLink();
+          return;
+        }
+        try {
+          closePhoneLink = openPhoneLink({
+            canvas: host ? engine.renderer.domElement : undefined,
+            input: host ? engine.vr.input : undefined,
+            onClose: () => {
+              closePhoneLink = undefined;
+            },
+          });
+        } catch (error) {
+          ui.toast(error.message);
+        }
+      };
+      ui.bind('watch-phone', () => pairPhone(false));
+      ui.bind('share-phone', () => pairPhone(true));
       ui.bind('phone-recenter', () => engine.vr.recenter());
       ui.bind('phone-exit', () => exitVR());
       ui.bind('how', () => showHelp('home'));

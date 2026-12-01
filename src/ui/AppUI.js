@@ -8,6 +8,7 @@ export class AppUI {
         <div class="home-content"><div class="eyebrow"><i></i> EXPLORE. IDENTIFIQUE. APRENDA.</div><h1 id="title">SENAI<br>Automotivo <em>3D</em></h1><p class="subtitle">Ambiente Virtual de Aprendizagem</p><p class="intro">O primeiro contato com a oficina<br>começa antes da prática.</p>
         <button id="enter" class="primary big">Entrar na Oficina <span>↗</span></button>
         <button id="enter-vr" class="vr-entry" hidden disabled>Modo celular · Olhar ao mover</button>
+        <button id="watch-phone" type="button">Conectar ao celular</button>
         <button id="practice" class="practice-entry">Mexer no carro <span>PRÁTICA 3D →</span></button>
         <nav class="home-nav" aria-label="Menu principal"><button id="how">Como jogar</button><button id="activities">Atividades <span class="count">02</span></button><button id="settings">Configurações</button></nav>
         <div class="progress-home" id="home-progress"></div></div>
@@ -27,6 +28,7 @@ export class AppUI {
       <div id="modal-backdrop" class="modal-backdrop hidden"><section id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"></section></div>
       <div id="phone-view-controls" class="phone-view-controls" hidden>
         <button id="phone-recenter" type="button" aria-label="Centralizar visão" title="Centralizar visão">◎</button>
+        <button id="share-phone" type="button" aria-label="Compartilhar com o PC" title="Compartilhar com o PC">↗</button>
         <button id="phone-exit" type="button" aria-label="Sair do modo celular" title="Sair do modo celular">×</button>
       </div>
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
