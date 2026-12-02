@@ -2,6 +2,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AppUI } from '../src/ui/AppUI.js';
 
+test('interface oferece o modo celular em tela cheia quando sensores e toque estão disponíveis', () => {
+  const original = globalThis.document;
+  const nodes = new Map();
+  const root = {
+    set innerHTML(html) {
+      for (const [, id] of html.matchAll(/id="([^"]+)"/g)) {
+        nodes.set(id, { hidden: true, disabled: true });
+      }
+    },
+  };
+  globalThis.document = { getElementById: id => nodes.get(id) ?? null, addEventListener() {} };
+  try {
+    const ui = new AppUI(root);
+    ui.setVRSupport({
+      secureContext: true,
+      canUseWebXR: false,
+      canUsePhone: true,
+      canUseCardboard: true,
+    });
+    assert.equal(nodes.get('enter-vr').disabled, false);
+    assert.equal(nodes.get('enter-vr').hidden, false);
+    ui.setVRSupport({ canUsePhone: false, canUseWebXR: true, canUseCardboard: true });
+    assert.equal(nodes.get('enter-vr').hidden, true);
+    assert.equal(nodes.get('enter-vr').disabled, true);
+  } finally {
+    if (original === undefined) delete globalThis.document;
+    else globalThis.document = original;
+  }
+});
+
 test('aproximar, operar e sair do elevador atualiza o HUD sem interromper os quadros', () => {
   const original = globalThis.document;
   const nodes = new Map();
@@ -12,8 +42,12 @@ test('aproximar, operar e sair do elevador atualiza o HUD sem interromper os qua
         nodes.set(id, {
           textContent: '',
           classList: {
-            toggle(name, force) { force ? classes.add(name) : classes.delete(name); },
-            contains(name) { return classes.has(name); },
+            toggle(name, force) {
+              force ? classes.add(name) : classes.delete(name);
+            },
+            contains(name) {
+              return classes.has(name);
+            },
           },
         });
       }

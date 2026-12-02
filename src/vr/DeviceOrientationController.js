@@ -1,0 +1,64 @@
+import { Euler, MathUtils, Quaternion, Vector3 } from 'three';
+
+const SENSOR_TO_WORLD = new Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2);
+
+export class DeviceOrientationController {
+  constructor(camera, { target = globalThis, smoothing = 28 } = {}) {
+    this.camera = camera;
+    this.target = target;
+    this.smoothing = smoothing;
+    this.enabled = false;
+    this.euler = new Euler();
+    this.targetQuaternion = new Quaternion();
+    this.desiredQuaternion = new Quaternion();
+    this.recenterQuaternion = new Quaternion();
+    this.screenQuaternion = new Quaternion();
+    this.sensorQuaternion = new Quaternion();
+    this.upAxis = new Vector3(0, 0, 1);
+    this.yawAxis = new Vector3(0, 1, 0);
+    this.onOrientation = this.onOrientation.bind(this);
+  }
+
+  async enable() {
+    if (this.enabled) return true;
+    const EventType = this.target.DeviceOrientationEvent;
+    if (typeof EventType === 'undefined')
+      throw new Error('Sensores de orientação indisponíveis neste navegador.');
+    if (typeof EventType.requestPermission === 'function') {
+      const permission = await EventType.requestPermission();
+      if (permission !== 'granted') throw new Error('Permissão dos sensores de orientação negada.');
+    }
+    this.target.addEventListener('deviceorientation', this.onOrientation, { passive: true });
+    this.enabled = true;
+    return true;
+  }
+
+  disable() {
+    if (!this.enabled) return;
+    this.target.removeEventListener('deviceorientation', this.onOrientation);
+    this.enabled = false;
+  }
+
+  onOrientation(event) {
+    if (![event.alpha, event.beta, event.gamma].every(Number.isFinite)) return;
+    const alpha = MathUtils.degToRad(event.alpha);
+    const beta = MathUtils.degToRad(event.beta);
+    const gamma = MathUtils.degToRad(event.gamma);
+    const screenAngle = this.target.screen?.orientation?.angle ?? this.target.orientation ?? 0;
+    this.euler.set(beta, alpha, -gamma, 'YXZ');
+    this.sensorQuaternion.setFromEuler(this.euler).multiply(SENSOR_TO_WORLD);
+    this.screenQuaternion.setFromAxisAngle(this.upAxis, -MathUtils.degToRad(screenAngle));
+    this.targetQuaternion.copy(this.sensorQuaternion).multiply(this.screenQuaternion);
+  }
+
+  update(dt) {
+    if (!this.enabled || !Number.isFinite(dt) || dt <= 0) return;
+    this.desiredQuaternion.copy(this.recenterQuaternion).multiply(this.targetQuaternion);
+    this.camera.quaternion.slerp(this.desiredQuaternion, 1 - Math.exp(-this.smoothing * dt));
+  }
+
+  recenter() {
+    this.euler.setFromQuaternion(this.targetQuaternion, 'YXZ');
+    this.recenterQuaternion.setFromAxisAngle(this.yawAxis, -this.euler.y);
+  }
+}

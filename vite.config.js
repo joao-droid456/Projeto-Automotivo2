@@ -1,6 +1,10 @@
 
+import { phonePairing } from './scripts/phone-pairing.mjs';
+
 export default {
   base: '/Projeto-Automotivo2/',
+
+  plugins: [phonePairing()],
 
   server: {
     watch: {

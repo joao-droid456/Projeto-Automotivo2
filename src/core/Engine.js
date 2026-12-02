@@ -10,6 +10,8 @@ import { createRenderer, applyRendererQuality } from '../graphics/Renderer.js';
 import { StaticReflections } from '../graphics/StaticReflections.js';
 import { disposeObject3D } from '../utils/DisposeUtils.js';
 import { resolveWorkshopArea, insideWorkshop } from './AreaZones.js';
+import { VRManager } from '../vr/VRManager.js';
+import { VRMovement } from '../vr/VRMovement.js';
 
 const INDOOR_SKY = '#d6dfdf';
 const OUTDOOR_SKY = '#b7bbb6';
@@ -34,6 +36,12 @@ export class Engine {
       this.registry = new EquipmentRegistry(this.scene, this.world.materials, this.collision, this.world.interior);
       this.controls = new Controls(this.camera, this.renderer.domElement, this.collision, config, onPause);
       this.driving = new DrivingSystem(this);
+      this.vr = new VRManager(this, {
+        onInteract: () => this.onVRInteract?.(),
+        onError: message => this.onVRError?.(message),
+        onExit: () => this.onVRExit?.(),
+      });
+      this.vrMovement = new VRMovement(this);
       this.controls.reset();
       this.applySettings(settings);
       this.applyArea('inside');
@@ -58,7 +66,7 @@ export class Engine {
     }
   }
   applySettings(settings) {
-    applyRendererQuality(this.renderer, settings.quality);
+    if (!this.vr?.active) applyRendererQuality(this.renderer, settings.quality);
     const sun = this.world.lights.sun;
     sun.castShadow = false;
     const showInterior = this.area !== 'outside';
@@ -122,10 +130,13 @@ export class Engine {
         this.activeView.update(dt);
         return;
       }
+      const vrActive = this.vr?.active;
+      if (vrActive) this.vr.update(dt);
       if (this.driving?.active) {
-        if (this.controls.active) this.driving.update(dt);
+        if (vrActive || this.controls.active) this.driving.update(dt);
       } else {
-        this.controls.update(dt);
+        if (vrActive) this.vrMovement.update(dt);
+        else this.controls.update(dt);
         this.driving?.update(dt);
       }
       this.world.vehicle.update(dt);
@@ -137,8 +148,9 @@ export class Engine {
       this.updateArea();
       this.world.gate?.auto?.(this.area);
     }, () => {
-      const view = this.activeView || this;
-      this.renderer.render(view.scene, view.camera);
+      if (this.activeView) this.renderer.render(this.activeView.scene, this.activeView.camera);
+      else if (this.vr) this.vr.render(this.scene, this.camera);
+      else this.renderer.render(this.scene, this.camera);
     });
     this.loop.start();
   }
@@ -188,6 +200,7 @@ export class Engine {
     this.activeView?.dispose?.();
     this.activeView = null;
     this.onFrame = null;
+    this.vr?.dispose();
     this.registry?.dispose();
     this.fleet?.dispose();
     this.reflections.dispose();

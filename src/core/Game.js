@@ -1,3 +1,4 @@
+
 import { Engine } from './Engine.js';
 import { InteractionSystem } from '../systems/InteractionSystem.js';
 import { ProgressSystem } from '../systems/ProgressSystem.js';
@@ -14,6 +15,7 @@ import { InspectionSession } from '../systems/InspectionSession.js';
 import { InspectionPanel } from '../ui/InspectionPanel.js';
 import { BenchEngine } from '../objects/BenchEngine.js';
 import { BenchEngineSession } from '../systems/BenchEngineSession.js';
+import { openPhoneLink } from '../vr/PhoneLink.js';
 import { CarRepairTool } from '../systems/CarRepairTool.js';
 import '../ui/oil-change.css';
 import '../ui/inspection.css';
@@ -32,6 +34,7 @@ export function createGame(root) {
   const ui = new AppUI(root);
   const progress = new ProgressSystem();
   const audio = new AudioSystem();
+
   let engine,
     interaction,
     panel,
@@ -44,190 +47,375 @@ export function createGame(root) {
     mode = 'free',
     returnState = 'home',
     guideStep = 0;
+
   let resetTouch = () => {};
+  let vrExitPromise = null;
+  let vrBusy = false;
+  let closePhoneLink;
+  let suppressVRPause = false;
+
   const setHint = text => {
     const hint = root.querySelector('.desktop-hint');
     if (hint) hint.textContent = text;
   };
+
+  function exitVR() {
+    const vr = engine?.vr;
+
+    if (!vr || (!vr.active && !vr.entered && !vr.session)) {
+      return Promise.resolve();
+    }
+
+    if (!vrExitPromise) {
+      vrExitPromise = vr.exit().finally(() => {
+        vrExitPromise = null;
+      });
+    }
+
+    return vrExitPromise;
+  }
+
+  function exitVRForUI() {
+    const vr = engine?.vr;
+
+    if (!vr || (!vr.active && !vr.entered && !vr.session)) {
+      return null;
+    }
+
+    suppressVRPause = true;
+
+    return exitVR().finally(() => {
+      suppressVRPause = false;
+    });
+  }
+
+  async function enterVR() {
+    if (!engine || state !== 'playing' || vrBusy) return;
+
+    vrBusy = true;
+    engine.controls.stop();
+    engine.vrMovement.reset();
+    engine.onVRInteract = () => openEquipment();
+
+    engine.onVRExit = () => {
+      closePhoneLink?.();
+      document.body.classList.remove('vr-active');
+      ui.$('phone-view-controls').hidden = true;
+
+      if (state === 'playing' && !suppressVRPause) {
+        pause();
+      }
+    };
+
+    try {
+      const entered = await engine.vr.enter('phone');
+
+      if (!entered) return;
+
+      if (state !== 'playing') {
+        await exitVR();
+        return;
+      }
+
+      document.body.classList.add('vr-active');
+      ui.$('phone-view-controls').hidden = false;
+    } catch (error) {
+      ui.toast(error.message || 'Não foi possível iniciar o VR.');
+
+      if (state === 'playing') {
+        engine.controls.start();
+      }
+    } finally {
+      vrBusy = false;
+    }
+  }
+
   const modeNames = {
     free: 'EXPLORAÇÃO LIVRE',
     guided: 'VISITA GUIADA',
     mission: 'MISSÃO · CONHECER A BANCADA',
   };
-  window.addEventListener('pagehide', dispose, { signal: abort.signal });
+
+  window.addEventListener('pagehide', dispose, {
+    signal: abort.signal,
+  });
 
   function refreshProgress() {
     ui.updateProgress(progress);
-    if (!progress.available)
-      ui.toast('Armazenamento local indisponível. O progresso será mantido apenas nesta sessão.');
+
+    if (!progress.available) {
+      ui.toast(
+        'Armazenamento local indisponível. O progresso será mantido apenas nesta sessão.',
+      );
+    }
+
     updateObjective();
   }
+
   function updateObjective() {
     const objective = ui.$('objective');
-    ui.$('mode-label').textContent = engine?.driving?.active ? 'PISTA DE TESTES' : modeNames[mode];
+
+    ui.$('mode-label').textContent = engine?.driving?.active
+      ? 'PISTA DE TESTES'
+      : modeNames[mode];
+
     objective.classList.toggle('hidden', mode === 'free');
+
     const visited = progress.data.visited.includes('bancada-demo');
     const done = Boolean(progress.data.completed['preparar-bancada']);
-    if (mode === 'guided')
+
+    if (mode === 'guided') {
       objective.textContent =
         guideStep === 0
           ? '01 / 03 · Caminhe até a bancada com morsa no setor de motores, à frente e à direita.'
           : guideStep === 1
             ? '02 / 03 · Conheça os componentes e os cuidados. Abra a aba Atividade.'
             : '03 / 03 · Visita concluída. Continue explorando ou repita a atividade.';
-    if (mode === 'mission')
+    }
+
+    if (mode === 'mission') {
       objective.textContent = `Conhecer o posto · ${Number(visited) + Number(done)}/2\n${!visited ? 'Encontre e abra o painel da bancada didática.' : !done ? 'Conclua as duas perguntas da aba Atividade.' : 'Missão concluída. Consulte seu resultado no painel.'}`;
+    }
   }
+
   function setState(next) {
     state = next;
+
     ui.show('home', next === 'home');
     ui.show('hud', next === 'playing');
+
     document.body.classList.toggle('at-home', next === 'home');
+
     if (next !== 'playing') {
+      exitVR();
       engine?.controls.stop();
       engine?.driving?.releaseInputs();
       resetTouch();
       ui.show('interact', false);
+
       if (next === 'home') {
         engine?.driving?.cancel();
         setHint(FOOT_HINT);
       }
     }
   }
+
   function home() {
+    const exiting = exitVRForUI();
+
+    if (exiting) return exiting.then(home);
+
     panel?.close();
     ui.closeModal();
     setState('home');
+
     const view = config.reconstruction.comparisonViews[0];
+
     engine.camera.position.fromArray(view.position);
     engine.camera.lookAt(...view.target);
+
     refreshProgress();
     ui.$('enter').focus();
   }
+
   function enter(selectedMode = mode) {
+    const exiting = exitVRForUI();
+
+    if (exiting) {
+      return exiting.then(() => enter(selectedMode));
+    }
+
     mode = selectedMode;
     guideStep = 0;
+
     panel.close();
     ui.closeModal();
     engine.driving?.cancel();
     engine.controls.reset();
+
     setHint(FOOT_HINT);
     ui.$('objective').textContent = '';
+
     updateObjective();
     setState('playing');
     engine.controls.start();
   }
+
   function resume() {
+    const exiting = exitVRForUI();
+
+    if (exiting) return exiting.then(resume);
+
     ui.closeModal();
     panel.close();
+
     setState('playing');
     engine.controls.start();
   }
+
   function pause(message) {
     if (!engine || state !== 'playing') return;
+
     setState('paused');
     showPause(message);
   }
+
   function showPause(message) {
     ui.modal(
       'Uma pausa na oficina',
       `<p>${message || 'Seu ponto no ambiente foi mantido.'}</p><div class="button-stack"><button id="resume" class="primary">Retomar exploração →</button><button id="pause-settings">Configurações</button><button id="reset-position">Voltar ao ponto inicial</button><button id="back-home">Tela inicial</button></div>`,
     );
+
     ui.bind('resume', resume);
     ui.bind('pause-settings', () => showSettings('paused'));
+
     ui.bind('reset-position', () => {
-      engine.driving?.cancel();
-      setHint(FOOT_HINT);
-      ui.$('mode-label').textContent = modeNames[mode];
-      engine.controls.reset();
-      resume();
+      const reset = () => {
+        engine.driving?.cancel();
+        setHint(FOOT_HINT);
+        ui.$('mode-label').textContent = modeNames[mode];
+        engine.controls.reset();
+        resume();
+      };
+
+      const exiting = exitVRForUI();
+
+      if (exiting) {
+        exiting.then(reset);
+      } else {
+        reset();
+      }
     });
+
     ui.bind('back-home', home);
   }
+
   function showHelp(origin = state) {
-    if (origin === 'playing') setState('paused');
+    if (origin === 'playing') {
+      setState('paused');
+    }
+
     returnState = origin === 'home' ? 'home' : 'paused';
     state = 'help';
+
     ui.modal(
       'Como explorar',
-      `<p>Conheça o espaço e aproxime-se da bancada didática à esquerda da entrada. Olhe para ela até aparecer a indicação de interação.</p><dl class="controls-list"><div><dt>W A S D / setas</dt><dd>Caminhar</dd></div><div><dt>Mouse</dt><dd>Olhar ao redor</dd></div><div><dt>E</dt><dd>Conhecer o equipamento em foco</dd></div><div><dt>Shift</dt><dd>Caminhar um pouco mais rápido</dd></div><div><dt>ESC</dt><dd>Pausar e liberar o cursor</dd></div></dl><p class="note">No celular: joystick à esquerda, arraste à direita para olhar e toque na indicação do equipamento para interagir. Use o botão Ⅱ para pausar.</p><button id="help-close" class="primary">Entendi</button>`,
+      `<p>Conheça o espaço e aproxime-se da bancada didática à esquerda da entrada. Olhe para ela até aparecer a indicação de interação.</p><dl class="controls-list"><div><dt>W A S D / setas</dt><dd>Caminhar</dd></div><div><dt>Mouse</dt><dd>Olhar ao redor</dd></div><div><dt>E</dt><dd>Conhecer o equipamento em foco</dd></div><div><dt>Shift</dt><dd>Caminhar um pouco mais rápido</dd></div><div><dt>ESC</dt><dd>Pausar e liberar o cursor</dd></div></dl><p class="note">No celular: joystick à esquerda, arraste à direita para olhar e toque na indicação do equipamento para interagir. Use o botão Ⅱ para pausar.</p><p class="note">No modo celular, mova o aparelho para olhar e toque na cena para interagir. Use os botões no canto para centralizar a visão ou sair. Painéis e atividades abrem na visão normal.</p><button id="help-close" class="primary">Entendi</button>`,
     );
+
     ui.bind('help-close', () => {
       state = returnState;
-      if (state === 'home') home();
-      else showPause();
+
+      if (state === 'home') {
+        home();
+      } else {
+        showPause();
+      }
     });
   }
+
   function showSettings(origin = state) {
     returnState = origin === 'home' ? 'home' : 'paused';
     state = 'settings';
+
     const s = progress.data.settings;
+
     ui.modal(
       'Sua experiência',
       `<div class="setting-row"><label for="quality">Qualidade gráfica<small>Resolução de renderização e reflexos</small></label><select id="quality"><option value="low">Baixa · desempenho</option><option value="medium">Média · equilibrada</option><option value="high">Alta · mais detalhes</option></select></div><div class="setting-row"><label for="sensitivity">Sensibilidade do olhar</label><input id="sensitivity" type="range" min="0.4" max="2" step="0.1" value="${s.sensitivity}"></div><div class="setting-row"><label for="audio">Feedback sonoro<small>Discreto e opcional</small></label><input id="audio" type="checkbox" ${s.audio ? 'checked' : ''}></div><div class="button-stack"><button id="save-settings" class="primary">Aplicar configurações</button><button id="reset-progress">Reiniciar progresso educativo</button><button id="settings-close">Voltar</button></div><p class="muted">O progresso é local a este navegador. Nenhum dado de aluno é solicitado.</p>`,
     );
+
     ui.$('quality').value = s.quality;
+
     ui.bind('save-settings', () => {
       progress.settings({
         quality: ui.$('quality').value,
         sensitivity: Number(ui.$('sensitivity').value),
         audio: ui.$('audio').checked,
       });
+
       engine.applySettings(progress.data.settings);
       audio.enabled = progress.data.settings.audio;
       audio.play();
+
       ui.toast('Configurações aplicadas.');
       refreshProgress();
     });
+
     ui.bind('reset-progress', () => {
       ui.modal(
         'Reiniciar progresso?',
         '<p>As visitas e os resultados salvos neste navegador serão apagados. As configurações gráficas serão mantidas.</p><div class="button-stack"><button id="confirm-reset" class="primary">Reiniciar progresso</button><button id="cancel-reset">Cancelar</button></div>',
       );
+
       ui.bind('confirm-reset', () => {
         progress.reset();
         guideStep = 0;
         refreshProgress();
         showSettings(returnState);
       });
+
       ui.bind('cancel-reset', () => showSettings(returnState));
     });
+
     ui.bind('settings-close', () => {
       state = returnState;
-      if (state === 'home') home();
-      else showPause();
+
+      if (state === 'home') {
+        home();
+      } else {
+        showPause();
+      }
     });
   }
+
   function showActivities() {
     state = 'activities';
+
     ui.modal(
       'Escolha seu percurso',
-      `<p>Escolha uma prática para começar.</p><div class="mode-cards"><button id="start-oil-tour"><span>MANUTEN??O NO ELEVADOR</span><strong>Troca de ?leo</strong><small>Eleve o carro no posto azul, aproxime-se do c?rter e inicie a manuten??o.</small></button><button id="start-practice"><span>OFICINA PRÁTICA · 8 PRÁTICAS</span><strong>Mexer no carro</strong><small>A janela do carro reúne roda, filtro, bateria, luzes, palheta, lavador, velas e pneus.</small></button><button data-mode="free"><span>EXPLORAÇÃO LIVRE</span><strong>Conheça no seu ritmo</strong><small>Caminhe até o veículo à direita ou conheça a bancada à esquerda.</small></button><button data-mode="guided"><span>VISITA GUIADA</span><strong>Fundamentos da bancada</strong><small>Siga três etapas: encontre, conheça e responda.</small></button><button data-mode="mission"><span>MISSÃO EDUCATIVA</span><strong>Conhecer o posto</strong><small>Encontre a bancada e conclua uma atividade de duas questões.</small></button></div><button id="activities-close">Voltar</button>`,
+      `<p>Escolha uma prática para começar.</p><div class="mode-cards"><button id="start-oil-tour"><span>MANUTENÇÃO NO ELEVADOR</span><strong>Troca de óleo</strong><small>Eleve o carro no posto azul, aproxime-se do cárter e inicie a manutenção.</small></button><button id="start-practice"><span>OFICINA PRÁTICA · 8 PRÁTICAS</span><strong>Mexer no carro</strong><small>A janela do carro reúne roda, filtro, bateria, luzes, palheta, lavador, velas e pneus.</small></button><button data-mode="free"><span>EXPLORAÇÃO LIVRE</span><strong>Conheça no seu ritmo</strong><small>Caminhe até o veículo à direita ou conheça a bancada à esquerda.</small></button><button data-mode="guided"><span>VISITA GUIADA</span><strong>Fundamentos da bancada</strong><small>Siga três etapas: encontre, conheça e responda.</small></button><button data-mode="mission"><span>MISSÃO EDUCATIVA</span><strong>Conhecer o posto</strong><small>Encontre a bancada e conclua uma atividade de duas questões.</small></button></div><button id="activities-close">Voltar</button>`,
     );
+
     ui.$('modal')
       .querySelectorAll('[data-mode]')
       .forEach(b => (b.onclick = () => enter(b.dataset.mode)));
+
     ui.bind('activities-close', home);
     ui.bind('start-practice', startPractice);
+
     ui.bind('start-oil-tour', () => {
       enter('free');
+
       ui.toast(
-        'V? aos elevadores azuis no fundo da oficina. Acione E para subir; depois olhe para o c?rter sob o motor.',
+        'Vá aos elevadores azuis no fundo da oficina. Acione E para subir; depois olhe para o cárter sob o motor.',
       );
     });
   }
-  function startPractice() {
+
+  async function startPractice() {
     if (!engine) return;
-    if (state === 'home' || state === 'activities') enter('free');
+
+    if (state === 'home' || state === 'activities') {
+      await enter('free');
+    }
+
     if (state !== 'playing') return;
-    const vehicle = collectInspectableVehicles(engine).find(item => item.id === 'veiculo-pratica');
+
+    const vehicle = collectInspectableVehicles(engine).find(
+      item => item.id === 'veiculo-pratica',
+    );
+
     if (vehicle) chooseVehicle(vehicle);
   }
+
   async function chooseVehicle(vehicle) {
     if (state !== 'playing') return;
+
     setState('inspection');
     interaction.update(false);
     ui.closeModal();
+
     try {
       await inspection.open(vehicle);
     } catch (error) {
@@ -237,107 +425,160 @@ export function createGame(root) {
       showPause();
     }
   }
+
   function enterCar() {
     if (state !== 'playing' || !engine?.driving) return;
+
     if (!engine.driving.enter()) {
       ui.toast('Aproxime-se do carro de testes para dirigir.');
       return;
     }
+
     interaction.update(false);
     ui.updateInteraction(null, false);
     ui.show('objective', false);
     ui.$('mode-label').textContent = 'PISTA DE TESTES';
+
     setHint(DRIVE_HINT);
     audio.play();
   }
+
   function leaveCar() {
     if (!engine?.driving?.exit()) return;
+
     ui.$('mode-label').textContent = modeNames[mode];
     updateObjective();
     setHint(FOOT_HINT);
   }
+
   function showRepairBriefing() {
     const status = engine.driving?.repairStatus?.();
+
     if (!status) return;
+
     setState('paused');
+
     const pending = status.parts.filter(part => part.state !== 'new');
+
     const partsLine = pending.length
       ? pending
-        .map(part => `<li><strong>${part.label}</strong> — ${part.state === 'damaged' ? 'solte os 3 parafusos e remova a peça quebrada' : 'instale a peça nova e aperte os 3 parafusos em cruz'}</li>`)
-        .join('')
+          .map(
+            part =>
+              `<li><strong>${part.label}</strong> — ${part.state === 'damaged' ? 'solte os 3 parafusos e remova a peça quebrada' : 'instale a peça nova e aperte os 3 parafusos em cruz'}</li>`,
+          )
+          .join('')
       : '<li><strong>Peças</strong> — em ordem</li>';
+
     const dentsLine = status.dents
       ? `${status.dents} amassado${status.dents > 1 ? 's' : ''} na lataria`
       : 'lataria já planchada';
+
     ui.modal(
       'Diagnóstico do carro',
       `<p>Serviço de funilaria em três etapas: o carro só volta à pista depois de diagnosticar, planchar a chapa e substituir a peça danificada.</p><ol class="repair-steps"><li><strong>Diagnosticar</strong> — ${dentsLine}; peças pendentes:<ul>${partsLine}</ul></li><li><strong>Planchar · martelo de plancha (1)</strong> — mire cada amassado cinza e clique 3 vezes, das bordas para o centro, aliviando a tensão da chapa.</li><li><strong>Substituir · chave catraca (2)</strong> — solte os 3 parafusos em cruz, remova a peça quebrada, encaixe a peça nova e aperte os 3 parafusos em cruz.</li></ol><p class="note">Por que trocar a peça? Farol, lanterna ou retrovisor trincado perde vedação e fixação — na oficina ele é substituído, nunca remendado.</p><div class="button-stack"><button id="pick-hammer" class="primary">Pegar martelo de plancha (1)</button><button id="pick-wrench">Pegar chave catraca (2)</button><button id="repair-close">Só fechar o diagnóstico</button></div>`,
     );
+
     const pickTool = tool => () => {
       resume();
       repairTool?.equip(tool);
     };
+
     ui.bind('pick-hammer', pickTool('martelo'));
     ui.bind('pick-wrench', pickTool('chave'));
     ui.bind('repair-close', resume);
   }
-  function openEquipment() {
+
+  async function openEquipment() {
     if (state !== 'playing') return;
+
     if (engine.driving?.active) {
       leaveCar();
       return;
     }
+
     if (!interaction.current && engine.driving?.isNearby()) {
       if (engine.driving.needsRepair) {
+        await exitVRForUI();
+
+        if (state !== 'playing') return;
+
         showRepairBriefing();
         return;
       }
+
       enterCar();
       return;
     }
+
     if (!interaction.current) return;
+
     const item = interaction.current;
+
     if (item.data.type === 'bench-engine') {
+      await exitVRForUI();
+
       setState('engine-inspection');
       interaction.update(false);
       benchEngine.open(item);
       return;
     }
+
     if (item.data.type === 'oil-change') {
+      await exitVRForUI();
+
       if (oilChange.open(item)) {
         panel.close();
         ui.closeModal();
         setState('oil-change');
       }
+
       return;
     }
+
     if (item.data.type === 'lift') {
       if (item.activate()) audio.play();
       return;
     }
+
     if (item.data.type === 'gate') {
       const action = item.activate();
+
       if (action) {
         audio.play();
-        ui.toast(action === 'open' ? 'Volante girado. O portão está deslizando para abrir.' : 'Volante girado. O portão está deslizando para fechar.');
+
+        ui.toast(
+          action === 'open'
+            ? 'Volante girado. O portão está deslizando para abrir.'
+            : 'Volante girado. O portão está deslizando para fechar.',
+        );
       }
+
       return;
     }
+
+    await exitVRForUI();
+
     setState('panel');
     engine.focus(item);
     item.setHighlight(true);
+
     panel.open(
       item,
       activities.find(a => a.id === item.data.activityId),
     );
+
     guideStep = Math.max(guideStep, 1);
     refreshProgress();
     audio.play();
   }
 
   async function boot() {
-    if (disposed || started) throw new Error('Esta aplicação já foi iniciada ou encerrada.');
+    if (disposed || started) {
+      throw new Error('Esta aplicação já foi iniciada ou encerrada.');
+    }
+
     started = true;
+
     try {
       [config, equipment, activities, assemblyDefinition] = await Promise.all([
         loadJSON(`${import.meta.env.BASE_URL}data/workshop.json`),
@@ -345,39 +586,74 @@ export function createGame(root) {
         loadJSON(`${import.meta.env.BASE_URL}data/activities.json`),
         loadJSON(`${import.meta.env.BASE_URL}data/assembly.json`),
       ]);
+
       if (disposed) return;
-      engine = new Engine(ui.$('viewport'), config, progress.data.settings, pause);
+
+      engine = new Engine(
+        ui.$('viewport'),
+        config,
+        progress.data.settings,
+        pause,
+      );
+
+      engine.onVRError = message => ui.toast(message);
+
+      engine.vr
+        .detect()
+        .then(support => {
+          if (!disposed) ui.setVRSupport(support);
+        })
+        .catch(() =>
+          ui.setVRSupport({
+            secureContext: false,
+            canUseWebXR: false,
+            canUseCardboard: false,
+          }),
+        );
+
       repairTool = new CarRepairTool(engine);
       repairTool.onMessage = message => ui.toast(message);
       repairTool.onHit = () => audio.play();
+
       engine.driving.onCrash = (damage, kmh) => {
         audio.play();
+
         ui.toast(
           damage >= 0.85
             ? `Batida a ${kmh} km/h! Pare, saia do carro (E) e abra o diagnóstico: planche os amassados (1) e troque a peça quebrada (2).`
             : `Batida a ${kmh} km/h. Pare, saia do carro (E) e conserte: martelo de plancha (1) nos amassados e chave catraca (2) na peça danificada.`,
         );
       };
+
       engine.driving.onRepair = () => {
         audio.play(true);
         ui.toast('Carroceria consertada. O carro está liberado.');
       };
+
       engine.driving.onTireKnock = () => audio.play();
+
       if (engine.world.gate) {
         engine.world.gate.onOpened = () => {
           audio.play(true);
           ui.toast('Portão do pátio aberto.');
         };
+
         engine.world.gate.onClosed = () => {
           audio.play();
           ui.toast('Portão do pátio fechado.');
         };
       }
-      if (config.vehicles?.length) await engine.loadVehicles(config.vehicles);
+
+      if (config.vehicles?.length) {
+        await engine.loadVehicles(config.vehicles);
+      }
+
       if (disposed) return;
+
       audio.enabled = progress.data.settings.audio;
       resetTouch = bindTouchControls(ui, engine.controls);
       interaction = new InteractionSystem(engine);
+
       panel = new EquipmentPanel(
         ui,
         progress,
@@ -392,38 +668,68 @@ export function createGame(root) {
           refreshProgress();
         },
       );
+
       for (const data of equipment) {
         await engine.registry.register(data, message => ui.toast(message));
+
         if (disposed) return;
       }
+
       for (const mechanism of engine.world.gateMechanisms) {
-        engine.registry.attach(mechanism, mechanism.side === 'outside' ? engine.world.shell : engine.world.interior);
+        engine.registry.attach(
+          mechanism,
+          mechanism.side === 'outside'
+            ? engine.world.shell
+            : engine.world.interior,
+        );
       }
+
       const bench = engine.registry.items.get('bancada-demo');
+
       if (bench) {
         const top = bench.parts.get('tampo');
+
         const motor = new BenchEngine({
-          position: [bench.data.position[0] - 0.35, 0, bench.data.position[2]],
-          size: [2.8, top.position.y + top.scale.y / 2 - 0.055, 1.1],
+          position: [
+            bench.data.position[0] - 0.35,
+            0,
+            bench.data.position[2],
+          ],
+          size: [
+            2.8,
+            top.position.y + top.scale.y / 2 - 0.055,
+            1.1,
+          ],
         });
+
         engine.world.interior.add(motor.group);
         engine.world.benchEngine = motor;
         engine.registry.attach(motor);
       }
+
       benchEngine = new BenchEngineSession(
         engine,
         new InspectionPanel(root, () => benchEngine.close()),
         resume,
       );
-      for (const lift of engine.world.lifts) engine.registry.attach(lift);
-      for (const lift of engine.world.lifts) engine.registry.attach(new MaintenanceStation(lift));
+
+      for (const lift of engine.world.lifts) {
+        engine.registry.attach(lift);
+      }
+
+      for (const lift of engine.world.lifts) {
+        engine.registry.attach(new MaintenanceStation(lift));
+      }
+
       oilChange = new OilChangeSession(engine, ui, progress, audio, () => {
         setState('paused');
         refreshProgress();
+
         showPause(
           'Atividade de óleo encerrada. O exercício foi restaurado; resultados completos ficam salvos.',
         );
       });
+
       inspection = new InspectionSession(
         engine,
         new InspectionPanel(root, () => inspection.close()),
@@ -433,6 +739,7 @@ export function createGame(root) {
         },
         { progress, assemblyDefinition },
       );
+
       vehicleSelection = new VehicleSelection(
         engine,
         [
@@ -446,22 +753,79 @@ export function createGame(root) {
             setState('engine-inspection');
             interaction.update(false);
             benchEngine.open(engine.world.benchEngine);
-          } else chooseVehicle(vehicle);
+          } else {
+            chooseVehicle(vehicle);
+          }
         },
-        () => state === 'playing' && !engine.driving?.active && !repairTool?.equipped,
+        () =>
+          state === 'playing' &&
+          !engine.driving?.active &&
+          !repairTool?.equipped,
         [engine.renderer.domElement, ui.$('look-zone')],
       );
+
       setHint(FOOT_HINT);
+
       const brakeButton = ui.$('touch-brake');
+
       const setBrake = value => event => {
         if (event.cancelable) event.preventDefault();
         engine.driving.touchHandbrake = value;
       };
-      brakeButton.addEventListener('pointerdown', setBrake(true), { signal: abort.signal });
+
+      brakeButton.addEventListener('pointerdown', setBrake(true), {
+        signal: abort.signal,
+      });
+
       for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
-        brakeButton.addEventListener(type, setBrake(false), { signal: abort.signal });
+        brakeButton.addEventListener(type, setBrake(false), {
+          signal: abort.signal,
+        });
       }
+
       ui.bind('enter', () => enter('free'));
+
+      ui.bind('enter-vr', () => {
+        const entering = enter('free');
+
+        if (entering) {
+          entering.then(enterVR);
+        } else {
+          enterVR();
+        }
+      });
+
+      const pairPhone = host => {
+        if (closePhoneLink) {
+          closePhoneLink();
+          return;
+        }
+
+        try {
+          closePhoneLink = openPhoneLink({
+            canvas: host ? engine.renderer.domElement : undefined,
+            input: host ? engine.vr.input : undefined,
+            beforeCapture: host
+              ? () => {
+                  engine.vr.setPhoneSharing(true);
+                  return () => engine.vr.setPhoneSharing(false);
+                }
+              : undefined,
+            onRenew: host ? undefined : () => pairPhone(false),
+            onClose: () => {
+              closePhoneLink = undefined;
+            },
+          });
+        } catch (error) {
+          ui.toast(error.message);
+        }
+      };
+
+      ui.bind('watch-phone', () => pairPhone(false));
+      ui.bind('share-phone', () => pairPhone(true));
+      ui.bind('phone-recenter', () => engine.vr.recenter());
+      ui.bind('phone-exit', () => exitVR());
+
       ui.bind('how', () => showHelp('home'));
       ui.bind('activities', showActivities);
       ui.bind('settings', () => showSettings('home'));
@@ -469,45 +833,73 @@ export function createGame(root) {
       ui.bind('pause', () => pause());
       ui.bind('help', () => showHelp('playing'));
       ui.bind('interact', openEquipment);
+
       ui.bind('fullscreen', async () => {
         try {
-          if (document.fullscreenElement) await document.exitFullscreen();
-          else if (document.documentElement.requestFullscreen)
+          if (document.fullscreenElement) {
+            await document.exitFullscreen();
+          } else if (document.documentElement.requestFullscreen) {
             await document.documentElement.requestFullscreen();
-          else ui.toast('Tela cheia não está disponível neste navegador.');
+          } else {
+            ui.toast('Tela cheia não está disponível neste navegador.');
+          }
         } catch {
           ui.toast('O navegador não permitiu ativar tela cheia.');
         }
       });
+
       document.addEventListener(
         'keydown',
         e => {
-          if (e.code === 'KeyE' && !e.repeat && state === 'playing') openEquipment();
-          if (e.code === 'Digit1' && !e.repeat && state === 'playing') repairTool?.select('martelo');
-          if (e.code === 'Digit2' && !e.repeat && state === 'playing') repairTool?.select('chave');
+          if (e.code === 'KeyE' && !e.repeat && state === 'playing') {
+            openEquipment();
+          }
+
+          if (e.code === 'Digit1' && !e.repeat && state === 'playing') {
+            repairTool?.select('martelo');
+          }
+
+          if (e.code === 'Digit2' && !e.repeat && state === 'playing') {
+            repairTool?.select('chave');
+          }
+
           if (e.code === 'Escape') {
-            if (state === 'engine-inspection') benchEngine.close();
-            else if (state === 'inspection') inspection.close();
-            else if (state === 'vehicle-choice') resume();
-            else if (state === 'paused' && !ui.$('modal-backdrop').classList.contains('hidden')) resume();
-            else if (state === 'playing') pause();
-            else if (state === 'panel') {
+            if (state === 'engine-inspection') {
+              benchEngine.close();
+            } else if (state === 'inspection') {
+              inspection.close();
+            } else if (state === 'vehicle-choice') {
+              resume();
+            } else if (
+              state === 'paused' &&
+              !ui.$('modal-backdrop').classList.contains('hidden')
+            ) {
+              resume();
+            } else if (state === 'playing') {
+              pause();
+            } else if (state === 'panel') {
               panel.close();
               setState('paused');
               showPause();
             } else if (['settings', 'help'].includes(state)) {
               state = returnState;
               state === 'home' ? home() : showPause();
-            } else if (state === 'activities') home();
+            } else if (state === 'activities') {
+              home();
+            }
           }
         },
         { signal: abort.signal },
       );
+
       engine.start(dt => {
         oilChange.update(dt);
+
         const driving = Boolean(engine.driving?.active);
         const canPlay = state === 'playing';
+
         let target = interaction.update(canPlay && !driving);
+
         if (!target && canPlay && !driving && engine.driving?.isNearby()) {
           target = {
             data: { name: 'Carro de testes' },
@@ -516,26 +908,34 @@ export function createGame(root) {
               : 'Dirigir na pista · E',
           };
         }
+
         repairTool?.update(dt, canPlay && !driving);
         ui.updateInteraction(target, canPlay && !driving);
         ui.updateDrive(engine.driving);
         ui.updateRepair(engine.driving?.repairStatus?.() ?? null);
       });
+
       ui.show('loading', false);
       home();
     } catch (error) {
       console.error('Falha ao iniciar a oficina:', error);
+
       disposeResources();
+
       if (disposed) return;
+
       ui.error(
         'Verifique se o navegador oferece WebGL 2 e aceleração gráfica. Se já estiverem ativos, recarregue a página. Detalhes técnicos no console.',
       );
     }
   }
+
   function disposeResources() {
     if (resourcesDisposed) return;
+
     resourcesDisposed = true;
     abort.abort();
+
     resetTouch.dispose?.();
     vehicleSelection?.dispose();
     benchEngine?.dispose();
@@ -547,10 +947,13 @@ export function createGame(root) {
     audio.dispose();
     ui.dispose();
   }
+
   function dispose() {
     if (disposed) return;
+
     disposed = true;
     disposeResources();
   }
+
   return { start: boot, dispose };
 }

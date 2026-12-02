@@ -28,6 +28,7 @@ export class DrivingSystem {
     this.smoke = new DriftSmoke(engine.scene);
     this.smokeTimer = 0;
     this.probe = new THREE.Vector3();
+    this.playerPosition = new THREE.Vector3();
     this.cameraTarget = new THREE.Vector3();
     this.lookTarget = new THREE.Vector3();
     this.lastMark = [null, null];
@@ -99,8 +100,8 @@ export class DrivingSystem {
   }
 
   isNearby() {
-    const camera = this.engine.camera.position;
-    return Math.hypot(camera.x - this.motion.x, camera.z - this.motion.z) < 4.4;
+    this.engine.camera.getWorldPosition(this.playerPosition);
+    return Math.hypot(this.playerPosition.x - this.motion.x, this.playerPosition.z - this.motion.z) < 4.4;
   }
 
   tireStackAt(x, z) {
@@ -120,11 +121,14 @@ export class DrivingSystem {
   }
 
   readInput() {
-    const controls = this.engine.controls, keys = controls.keys;
+    const controls = this.engine.controls;
+    const vrInput = this.engine.vr?.active ? this.engine.vr.input : null;
+    const keys = vrInput?.keys || controls.keys;
+    const stick = vrInput?.move || controls.stick;
     const has = (...codes) => codes.some(code => keys.has(code));
     return {
-      throttle: clamp(Number(has('KeyW', 'ArrowUp')) - Number(has('KeyS', 'ArrowDown')) - controls.stick.y, -1, 1),
-      steer: clamp(Number(has('KeyD', 'ArrowRight')) - Number(has('KeyA', 'ArrowLeft')) + controls.stick.x, -1, 1),
+      throttle: clamp(Number(has('KeyW', 'ArrowUp')) - Number(has('KeyS', 'ArrowDown')) - stick.y, -1, 1),
+      steer: clamp(Number(has('KeyD', 'ArrowRight')) - Number(has('KeyA', 'ArrowLeft')) + stick.x, -1, 1),
       handbrake: has('Space') || this.touchHandbrake,
     };
   }
@@ -216,6 +220,13 @@ export class DrivingSystem {
   }
 
   updateCamera(dt, snap = false) {
+    const vr = this.engine.vr;
+    if (vr?.active) {
+      vr.rig.position.set(this.motion.x, 0, this.motion.z);
+      vr.rig.rotation.y = this.motion.heading;
+      vr.camera.position.set(0, this.engine.config.eyeHeight, 0);
+      return;
+    }
     const sin = Math.sin(this.motion.heading), cos = Math.cos(this.motion.heading);
     const speed = Math.abs(this.motion.longitudinalSpeed);
     const distance = 6.2 + Math.min(2.4, speed * 0.07);
@@ -281,6 +292,7 @@ export class DrivingSystem {
     this.nearby = false;
     this.setCollidersEnabled(false);
     this.engine.controls.clear();
+    this.engine.vrMovement?.reset();
     this.motion.vx = this.motion.vz = 0;
     this.motion.syncAxes();
     this.updateCamera(0, true);
@@ -307,8 +319,17 @@ export class DrivingSystem {
     this.setCollidersEnabled(true);
     this.updateCollider();
     this.engine.controls.clear();
+    this.engine.vrMovement?.reset();
     if (!spot) {
-      this.engine.controls.reset();
+      if (this.engine.vr?.active) {
+        this.engine.vr.rig.position.fromArray(this.engine.config.spawn);
+        this.engine.vr.camera.position.set(0, this.engine.config.eyeHeight, 0);
+      } else this.engine.controls.reset();
+      return true;
+    }
+    if (this.engine.vr?.active) {
+      this.engine.vr.rig.position.set(spot.x, 0, spot.z);
+      this.engine.vr.camera.position.set(0, this.engine.config.eyeHeight, 0);
       return true;
     }
     this.engine.camera.position.set(spot.x, this.engine.config.eyeHeight, spot.z);
@@ -353,6 +374,11 @@ export class DrivingSystem {
   placePlayerNearCar() {
     const spot = this.findPlayerSpot();
     if (!spot) return false;
+    if (this.engine.vr?.active) {
+      this.engine.vr.rig.position.set(spot.x, 0, spot.z);
+      this.engine.vr.camera.position.set(0, this.engine.config.eyeHeight, 0);
+      return true;
+    }
     this.engine.camera.position.set(spot.x, this.engine.config.eyeHeight, spot.z);
     this.engine.controls.yaw = Math.atan2(-(this.motion.x - spot.x), -(this.motion.z - spot.z));
     this.engine.controls.pitch = -0.08;

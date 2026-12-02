@@ -7,6 +7,8 @@ export class AppUI {
         <header class="brand"><span class="brand-mark">A<span>3D</span></span><div>EDUCAÇÃO PROFISSIONAL<small>Caxias do Sul · RS</small></div><span class="version">RECONSTRUÇÃO 03</span></header>
         <div class="home-content"><div class="eyebrow"><i></i> EXPLORE. IDENTIFIQUE. APRENDA.</div><h1 id="title">SENAI<br>Automotivo <em>3D</em></h1><p class="subtitle">Ambiente Virtual de Aprendizagem</p><p class="intro">O primeiro contato com a oficina<br>começa antes da prática.</p>
         <button id="enter" class="primary big">Entrar na Oficina <span>↗</span></button>
+        <button id="enter-vr" class="vr-entry" hidden disabled>Modo celular · Olhar ao mover</button>
+        <button id="watch-phone" type="button">Conectar ao celular</button>
         <button id="practice" class="practice-entry">Mexer no carro <span>PRÁTICA 3D →</span></button>
         <nav class="home-nav" aria-label="Menu principal"><button id="how">Como jogar</button><button id="activities">Atividades <span class="count">02</span></button><button id="settings">Configurações</button></nav>
         <div class="progress-home" id="home-progress"></div></div>
@@ -24,21 +26,51 @@ export class AppUI {
       </div>
       <section id="panel" class="equipment-panel hidden" role="dialog" aria-modal="true" aria-labelledby="equipment-name"><div class="panel-header"><span class="eyebrow">ESTAÇÃO DE APRENDIZAGEM</span><button id="close-panel" class="icon-button" aria-label="Fechar painel">×</button></div><span class="badge">MODELO GENÉRICO · PROVISÓRIO</span><h2 id="equipment-name"></h2><p id="equipment-category" class="muted"></p><div id="tabs" class="tabs" role="tablist" aria-label="Informações do equipamento"></div><div id="panel-body" class="panel-body" role="tabpanel" tabindex="0"></div></section>
       <div id="modal-backdrop" class="modal-backdrop hidden"><section id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"></section></div>
+      <div id="phone-view-controls" class="phone-view-controls" hidden>
+        <button id="phone-recenter" type="button" aria-label="Centralizar visão" title="Centralizar visão">◎</button>
+        <button id="share-phone" type="button" aria-label="Compartilhar com o PC" title="Compartilhar com o PC">↗</button>
+        <button id="phone-exit" type="button" aria-label="Sair do modo celular" title="Sair do modo celular">×</button>
+      </div>
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
       <div id="error" class="error-screen hidden" role="alert"></div>`;
     this.$ = id => document.getElementById(id);
     this.toastTimer = null;
     this.abort = new AbortController();
-    document.addEventListener('keydown', e => {
-      const dialog = !this.$('modal-backdrop').classList.contains('hidden') ? this.$('modal') : !this.$('panel').classList.contains('hidden') ? this.$('panel') : null;
-      if (!dialog || e.key !== 'Tab') return;
-      const focusable = [...dialog.querySelectorAll('button:not([disabled]), input, select, [tabindex="0"]')];
-      const first = focusable[0], last = focusable.at(-1);
-      if (e.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) { e.preventDefault(); last?.focus(); }
-      else if (!e.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { e.preventDefault(); first?.focus(); }
-    }, { signal: this.abort.signal });
+    document.addEventListener(
+      'keydown',
+      e => {
+        const dialog = !this.$('modal-backdrop').classList.contains('hidden')
+          ? this.$('modal')
+          : !this.$('panel').classList.contains('hidden')
+            ? this.$('panel')
+            : null;
+        if (!dialog || e.key !== 'Tab') return;
+        const focusable = [
+          ...dialog.querySelectorAll('button:not([disabled]), input, select, [tabindex="0"]'),
+        ];
+        const first = focusable[0],
+          last = focusable.at(-1);
+        if (e.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+          e.preventDefault();
+          last?.focus();
+        } else if (
+          !e.shiftKey &&
+          (document.activeElement === last || !dialog.contains(document.activeElement))
+        ) {
+          e.preventDefault();
+          first?.focus();
+        }
+      },
+      { signal: this.abort.signal },
+    );
   }
-  show(id, value = true) { this.$(id).classList.toggle('hidden', !value); }
+  show(id, value = true) {
+    this.$(id).classList.toggle('hidden', !value);
+  }
+  setVRSupport(support) {
+    const button = this.$('enter-vr');
+    button.hidden = button.disabled = !support.canUsePhone;
+  }
   updateInteraction(target, active) {
     this.show('interact', Boolean(target) && active);
     if (!target || !active) return;
@@ -66,6 +98,7 @@ export class AppUI {
       this.$('drive-gear').textContent = gear;
     }
   }
+
   updateRepair(status) {
     const visible = Boolean(status?.nearby);
     if (this.repairVisible !== visible) {
@@ -73,45 +106,94 @@ export class AppUI {
       this.show('repair-card', visible);
     }
     if (!visible) return;
+
     const dents = status.dents
       ? `Lataria: ${status.dents} amassado${status.dents > 1 ? 's' : ''} · martelo (1)`
       : '✓ Lataria planchada';
+
     const pending = status.parts.filter(part => part.state !== 'new');
+
     const part = pending
-      .map(item => item.state === 'damaged'
-        ? `${item.label}: soltar parafusos ${item.bolts}/3 · chave (2)`
-        : `${item.label}: instalar peça nova ${item.bolts}/3 · chave (2)`)
+      .map(item =>
+        item.state === 'damaged'
+          ? `${item.label}: soltar parafusos ${item.bolts}/3 · chave (2)`
+          : `${item.label}: instalar peça nova ${item.bolts}/3 · chave (2)`,
+      )
       .join(' · ') || '✓ Peças em ordem';
-    const tip = status.active ? 'Pare, saia do carro (E) e pegue a ferramenta' : '1 martelo de plancha · 2 chave catraca · clique no alvo';
-    if (this.repairDents !== dents) { this.repairDents = dents; this.$('repair-dents').textContent = dents; }
-    if (this.repairPart !== part) { this.repairPart = part; this.$('repair-part').textContent = part; }
-    if (this.repairTip !== tip) { this.repairTip = tip; this.$('repair-tip').textContent = tip; }
+
+    const tip = status.active
+      ? 'Pare, saia do carro (E) e pegue a ferramenta'
+      : '1 martelo de plancha · 2 chave catraca · clique no alvo';
+
+    if (this.repairDents !== dents) {
+      this.repairDents = dents;
+      this.$('repair-dents').textContent = dents;
+    }
+
+    if (this.repairPart !== part) {
+      this.repairPart = part;
+      this.$('repair-part').textContent = part;
+    }
+
+    if (this.repairTip !== tip) {
+      this.repairTip = tip;
+      this.$('repair-tip').textContent = tip;
+    }
   }
-  bind(id, fn) { this.$(id).addEventListener('click', fn, { signal: this.abort.signal }); }
-  dispose() { clearTimeout(this.toastTimer); this.abort.abort(); }
-  toast(message) { clearTimeout(this.toastTimer); this.$('toast').textContent = message; this.show('toast'); this.toastTimer = setTimeout(() => this.show('toast', false), 6000); }
+
+  bind(id, fn) {
+    this.$(id).addEventListener('click', fn, { signal: this.abort.signal });
+  }
+
+  dispose() {
+    clearTimeout(this.toastTimer);
+    this.abort.abort();
+  }
+
+  toast(message) {
+    clearTimeout(this.toastTimer);
+    this.$('toast').textContent = message;
+    this.show('toast');
+    this.toastTimer = setTimeout(() => this.show('toast', false), 6000);
+  }
+
   modal(title, body) {
     this.$('modal').innerHTML = `<div class="modal-heading"><h2 id="modal-title">${title}</h2></div>${body}`;
-    this.show('modal-backdrop'); this.$('modal').focus();
+    this.show('modal-backdrop');
+    this.$('modal').focus();
   }
-  closeModal() { this.show('modal-backdrop', false); }
+  closeModal() {
+    this.show('modal-backdrop', false);
+  }
   error(message) {
-    this.show('loading', false); this.show('error');
-    this.$('error').innerHTML = '<h1>Não foi possível abrir a oficina</h1><p></p><button class="primary">Tentar novamente</button>';
+    this.show('loading', false);
+    this.show('error');
+    this.$('error').innerHTML =
+      '<h1>Não foi possível abrir a oficina</h1><p></p><button class="primary">Tentar novamente</button>';
     this.$('error').querySelector('p').textContent = message;
     this.$('error').querySelector('button').onclick = () => location.reload();
   }
   updateProgress(progress) {
     const result = progress.data.completed['preparar-bancada'];
-    const practice = progress.data.completed['montagem-roda'] || Object.entries(progress.data.completed).find(([id]) => id.startsWith('montagem-roda:'))?.[1];
-    const services = Number(Boolean(practice)) + ['filter', 'battery', 'lights', 'wiper', 'washer', 'plugs', 'pressure'].filter(id => progress.data.completed[`servico-${id}`]).length
-      + ['corolla', 'hb20', 'gol'].filter(id => progress.data.completed[`troca-oleo-${id}`]).length;
+    const practice =
+      progress.data.completed['montagem-roda'] ||
+      Object.entries(progress.data.completed).find(([id]) => id.startsWith('montagem-roda:'))?.[1];
+    const services =
+      Number(Boolean(practice)) +
+      ['filter', 'battery', 'lights', 'wiper', 'washer', 'plugs', 'pressure'].filter(
+        id => progress.data.completed[`servico-${id}`],
+      ).length +
+      ['corolla', 'hb20', 'gol'].filter(id => progress.data.completed[`troca-oleo-${id}`]).length;
     if (services) {
       this.$('home-progress').textContent = `✓ ${services}/11 práticas concluídas no carro`;
       this.$('progress-label').textContent = `OFICINA ${services}/11`;
       return;
     }
-    this.$('home-progress').textContent = practice ? `✓ Montagem de roda concluída · aproveitamento ${practice.score}%` : result ? `✓ Fundamentos da bancada · ${result.score}/${result.total} respostas corretas` : 'Clique no carro didático: roda, filtro, bateria, luzes, palheta, lavador, velas e pneus.';
+    this.$('home-progress').textContent = practice
+      ? `✓ Montagem de roda concluída · aproveitamento ${practice.score}%`
+      : result
+        ? `✓ Fundamentos da bancada · ${result.score}/${result.total} respostas corretas`
+        : 'Clique no carro didático: roda, filtro, bateria, luzes, palheta, lavador, velas e pneus.';
     this.$('progress-label').textContent = practice ? `MONTAGEM ${practice.score}%` : 'PRÁTICA 3D + BANCADA';
   }
 }
