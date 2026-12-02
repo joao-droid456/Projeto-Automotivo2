@@ -270,15 +270,26 @@ test('batida em alta velocidade amassa o carro e a funilaria manual restaura', (
   }
   assert.equal(driving.needsRepair, true);
   assert.equal(driving.car.repairZone(), 'front');
+  const component = driving.car.components.find(item => item.state !== 'new');
+  assert.ok(component, 'a batida danifica uma peça de reposição');
+  assert.equal(component.zone, 'front');
   const point = new THREE.Vector3(), normal = new THREE.Vector3();
   assert.equal(driving.car.repairFocus(point, normal), 'front');
   assert.ok(Math.abs(normal.length() - 1) < 0.01);
   assert.ok(point.distanceTo(driving.car.group.position) < 3.2);
-  assert.equal(driving.car.hammerDent(), true);
-  assert.equal(driving.car.dentPool.filter(lump => lump.visible).length, dents.length - 1);
-  driving.car.installRepairPanel();
-  assert.equal(driving.car.dentPool.some(lump => lump.visible), false);
-  assert.equal(driving.car.repairPlate.visible, true);
+  assert.equal(driving.repair(), false, 'sem o serviço manual o reparo não conclui');
+  for (const lump of dents) {
+    for (let hit = 0; hit < 12 && lump.visible; hit++) {
+      driving.car.hammerAt(driving.car.dents.localToWorld(lump.position.clone()));
+    }
+    assert.equal(lump.visible, false, 'cada amassado cede depois de três golpes');
+  }
+  assert.equal(driving.car.dentCount(), 0);
+  assert.equal(driving.repair(), false, 'a peça danificada ainda impede a liberação');
+  for (let bolt = 0; bolt < 3; bolt++) driving.car.loosenBolt(component);
+  assert.equal(component.state, 'removed');
+  for (let bolt = 0; bolt < 3; bolt++) driving.car.installBolt(component);
+  assert.equal(component.state, 'new');
   let repairs = 0;
   driving.onRepair = () => { repairs++; };
   assert.equal(driving.repair(), true);
@@ -286,12 +297,12 @@ test('batida em alta velocidade amassa o carro e a funilaria manual restaura', (
   assert.equal(driving.damage, 0);
   assert.equal(driving.car.damage, 0);
   assert.equal(driving.needsRepair, false);
-  assert.equal(driving.car.dentPool.some(lump => lump.visible), false);
-  assert.equal(driving.car.repairPlate.visible, true, 'a peça nova permanece instalada');
+  assert.equal(driving.car.dentCount(), 0);
+  assert.equal(component.state, 'new', 'a peça nova permanece instalada');
   assert.equal(driving.motion.maxSpeed, driving.baseMaxSpeed);
   assert.equal(driving.repair(), false);
   driving.reset();
-  assert.equal(driving.car.repairPlate.visible, false);
+  assert.equal(driving.car.components.length, 0);
 });
 
 test('pista livre em alta velocidade não causa dano fantasma', () => {

@@ -18,7 +18,7 @@ export class AppUI {
         <div id="objective" class="objective"></div><div class="crosshair" aria-hidden="true"></div>
         <button id="interact" class="interact hidden"><span class="key">E</span><span><strong id="target-name"></strong><small id="target-action">Conhecer equipamento · demonstração</small></span></button>
         <div id="drive-hud" class="hidden" aria-live="off"><span class="drive-readout"><strong id="drive-speed">0</strong><small>km/h</small></span><span id="drive-gear">N</span><button id="touch-brake" aria-label="Freio de mão">FREIO DE MÃO</button></div>
-        <div id="repair-card" class="repair-card hidden"><strong>Carro amassado</strong><small id="repair-label">Pare, saia do carro (E) e pegue a chave de roda (1) para martelar a lataria</small></div>
+        <div id="repair-card" class="repair-card hidden"><strong>Reparo necessário</strong><small id="repair-dents"></small><small id="repair-part"></small><small id="repair-tip" class="repair-tip">1 · martelo de plancha &nbsp; 2 · chave catraca</small></div>
         <div class="hud-bottom"><span id="mode-label">EXPLORAÇÃO LIVRE</span><span class="desktop-hint">W A S D · mover &nbsp; Mouse · olhar &nbsp; ESC · pausar</span><span id="progress-label"></span></div>
         <div id="mobile-controls"><div id="look-zone" aria-label="Arraste para olhar"></div><div id="joystick" aria-label="Joystick de movimento"><div id="stick"></div></div><span class="touch-tip">Arraste à direita para olhar</span></div>
       </div>
@@ -54,11 +54,6 @@ export class AppUI {
       this.driveVisible = active;
       this.show('drive-hud', active);
     }
-    const damaged = active && Boolean(driving.needsRepair);
-    if (this.repairVisible !== damaged) {
-      this.repairVisible = damaged;
-      this.show('repair-card', damaged);
-    }
     if (!active) return;
     const speed = Math.round(Math.abs(driving.motion.speedKmh));
     const gear = driving.motion.gear;
@@ -70,6 +65,27 @@ export class AppUI {
       this.driveGear = gear;
       this.$('drive-gear').textContent = gear;
     }
+  }
+  updateRepair(status) {
+    const visible = Boolean(status?.nearby);
+    if (this.repairVisible !== visible) {
+      this.repairVisible = visible;
+      this.show('repair-card', visible);
+    }
+    if (!visible) return;
+    const dents = status.dents
+      ? `Lataria: ${status.dents} amassado${status.dents > 1 ? 's' : ''} · martelo (1)`
+      : '✓ Lataria planchada';
+    const pending = status.parts.filter(part => part.state !== 'new');
+    const part = pending
+      .map(item => item.state === 'damaged'
+        ? `${item.label}: soltar parafusos ${item.bolts}/3 · chave (2)`
+        : `${item.label}: instalar peça nova ${item.bolts}/3 · chave (2)`)
+      .join(' · ') || '✓ Peças em ordem';
+    const tip = status.active ? 'Pare, saia do carro (E) e pegue a ferramenta' : '1 martelo de plancha · 2 chave catraca · clique no alvo';
+    if (this.repairDents !== dents) { this.repairDents = dents; this.$('repair-dents').textContent = dents; }
+    if (this.repairPart !== part) { this.repairPart = part; this.$('repair-part').textContent = part; }
+    if (this.repairTip !== tip) { this.repairTip = tip; this.$('repair-tip').textContent = tip; }
   }
   bind(id, fn) { this.$(id).addEventListener('click', fn, { signal: this.abort.signal }); }
   dispose() { clearTimeout(this.toastTimer); this.abort.abort(); }

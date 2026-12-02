@@ -43,7 +43,17 @@ export class DrivingSystem {
   }
 
   get needsRepair() {
-    return this.damage > 0.02;
+    return this.damage > 0.02 || this.car.needsRepair;
+  }
+
+  repairStatus() {
+    if (!this.needsRepair) return null;
+    return {
+      active: this.active,
+      nearby: this.active || this.isNearby(),
+      dents: this.car.dentCount(),
+      parts: this.car.components.map(({ label, state, bolts }) => ({ label, state, bolts })),
+    };
   }
 
   applyPose() {
@@ -228,18 +238,25 @@ export class DrivingSystem {
     this.car.setDamage(this.damage);
     const px = -nz, pz = nx;
     const dents = 2 + Math.round(severity * 4);
+    let sideSum = 0;
     for (let i = 0; i < dents; i++) {
-      const lateral = (Math.random() - 0.5) * 1.2;
+      const spread = (Math.random() - 0.5) * 1.8;
       const forward = 1.7 + Math.random() * 0.55;
-      this.car.addDent(
+      const point = this.car.addDent(
         new THREE.Vector3(
-          this.motion.x + nx * forward + px * lateral,
-          0.42 + Math.random() * 0.42,
-          this.motion.z + nz * forward + pz * lateral,
+          this.motion.x + nx * forward + px * spread,
+          0.6 + Math.random() * 0.4,
+          this.motion.z + nz * forward + pz * spread,
         ),
         0.3 + severity * 0.7,
       );
+      sideSum += point.z;
     }
+    // O impacto contra a frente vira farol; contra a traseira, lanterna; raspão, retrovisor.
+    const h = this.motion.heading;
+    const frontal = nx * Math.sin(h) + nz * Math.cos(h);
+    const zone = frontal > 0.35 ? 'front' : frontal < -0.35 ? 'rear' : 'side';
+    this.car.damagePart(zone, sideSum >= 0 ? 1 : -1);
     this.shake = 0.1 + severity * 0.22;
     this.crashCooldown = 0.9;
     if (this.damage >= LIMP_DAMAGE) this.motion.maxSpeed = LIMP_KMH / 3.6;
@@ -248,6 +265,8 @@ export class DrivingSystem {
 
   repair() {
     if (!this.needsRepair) return false;
+    // A conclusão só acontece quando o serviço manual terminou de fato.
+    if (this.car.needsRepair) return false;
     this.damage = 0;
     this.shake = 0;
     this.car.settleRepair();

@@ -256,6 +256,31 @@ export function createGame(root) {
     updateObjective();
     setHint(FOOT_HINT);
   }
+  function showRepairBriefing() {
+    const status = engine.driving?.repairStatus?.();
+    if (!status) return;
+    setState('paused');
+    const pending = status.parts.filter(part => part.state !== 'new');
+    const partsLine = pending.length
+      ? pending
+        .map(part => `<li><strong>${part.label}</strong> — ${part.state === 'damaged' ? 'solte os 3 parafusos e remova a peça quebrada' : 'instale a peça nova e aperte os 3 parafusos em cruz'}</li>`)
+        .join('')
+      : '<li><strong>Peças</strong> — em ordem</li>';
+    const dentsLine = status.dents
+      ? `${status.dents} amassado${status.dents > 1 ? 's' : ''} na lataria`
+      : 'lataria já planchada';
+    ui.modal(
+      'Diagnóstico do carro',
+      `<p>Serviço de funilaria em três etapas: o carro só volta à pista depois de diagnosticar, planchar a chapa e substituir a peça danificada.</p><ol class="repair-steps"><li><strong>Diagnosticar</strong> — ${dentsLine}; peças pendentes:<ul>${partsLine}</ul></li><li><strong>Planchar · martelo de plancha (1)</strong> — mire cada amassado cinza e clique 3 vezes, das bordas para o centro, aliviando a tensão da chapa.</li><li><strong>Substituir · chave catraca (2)</strong> — solte os 3 parafusos em cruz, remova a peça quebrada, encaixe a peça nova e aperte os 3 parafusos em cruz.</li></ol><p class="note">Por que trocar a peça? Farol, lanterna ou retrovisor trincado perde vedação e fixação — na oficina ele é substituído, nunca remendado.</p><div class="button-stack"><button id="pick-hammer" class="primary">Pegar martelo de plancha (1)</button><button id="pick-wrench">Pegar chave catraca (2)</button><button id="repair-close">Só fechar o diagnóstico</button></div>`,
+    );
+    const pickTool = tool => () => {
+      resume();
+      repairTool?.equip(tool);
+    };
+    ui.bind('pick-hammer', pickTool('martelo'));
+    ui.bind('pick-wrench', pickTool('chave'));
+    ui.bind('repair-close', resume);
+  }
   function openEquipment() {
     if (state !== 'playing') return;
     if (engine.driving?.active) {
@@ -264,7 +289,7 @@ export function createGame(root) {
     }
     if (!interaction.current && engine.driving?.isNearby()) {
       if (engine.driving.needsRepair) {
-        repairTool?.toggle();
+        showRepairBriefing();
         return;
       }
       enterCar();
@@ -329,8 +354,8 @@ export function createGame(root) {
         audio.play();
         ui.toast(
           damage >= 0.85
-            ? `Batida a ${kmh} km/h! Pare e saia do carro (E). Com a chave de roda (1), dê três batidas na lataria.`
-            : `Batida a ${kmh} km/h. Pare, saia do carro (E) e use a chave de roda (1) para martelar a lataria.`,
+            ? `Batida a ${kmh} km/h! Pare, saia do carro (E) e abra o diagnóstico: planche os amassados (1) e troque a peça quebrada (2).`
+            : `Batida a ${kmh} km/h. Pare, saia do carro (E) e conserte: martelo de plancha (1) nos amassados e chave catraca (2) na peça danificada.`,
         );
       };
       engine.driving.onRepair = () => {
@@ -458,11 +483,13 @@ export function createGame(root) {
         'keydown',
         e => {
           if (e.code === 'KeyE' && !e.repeat && state === 'playing') openEquipment();
-          if (e.code === 'Digit1' && !e.repeat && state === 'playing') repairTool?.toggle();
+          if (e.code === 'Digit1' && !e.repeat && state === 'playing') repairTool?.select('martelo');
+          if (e.code === 'Digit2' && !e.repeat && state === 'playing') repairTool?.select('chave');
           if (e.code === 'Escape') {
             if (state === 'engine-inspection') benchEngine.close();
             else if (state === 'inspection') inspection.close();
             else if (state === 'vehicle-choice') resume();
+            else if (state === 'paused' && !ui.$('modal-backdrop').classList.contains('hidden')) resume();
             else if (state === 'playing') pause();
             else if (state === 'panel') {
               panel.close();
@@ -485,13 +512,14 @@ export function createGame(root) {
           target = {
             data: { name: 'Carro de testes' },
             actionLabel: engine.driving.needsRepair
-              ? 'Carro amassado · chave de roda (1) · clique para martelar'
+              ? 'Carro amassado · E: diagnóstico · 1 martelo · 2 chave'
               : 'Dirigir na pista · E',
           };
         }
         repairTool?.update(dt, canPlay && !driving);
         ui.updateInteraction(target, canPlay && !driving);
         ui.updateDrive(engine.driving);
+        ui.updateRepair(engine.driving?.repairStatus?.() ?? null);
       });
       ui.show('loading', false);
       home();
