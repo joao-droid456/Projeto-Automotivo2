@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "start": "node scripts/serve-production.mjs",
     "test": "node --test --test-isolation=none tests/*.test.js",
     "audit": "node scripts/auditar-cenario.mjs",
     "lint": "eslint src tests scripts *.config.js",

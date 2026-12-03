@@ -130,6 +130,12 @@ docs/              arquitetura, auditoria e guias das práticas
 
 ## Verificação e restauração
 
+### Publicação com pareamento de celular
+
+O comando `npm start` serve o build de `dist/` e o endpoint de pareamento no mesmo processo Node.js, usando a porta `PORT` da hospedagem (3000 localmente). Execute `npm ci --include=dev` e `npm run build` antes de iniciar. O jogo continua em `/Projeto-Automotivo2/`; a raiz redireciona para esse caminho.
+
+Para publicar no Render, conecte este repositório por **New > Blueprint**, usando o arquivo `render.yaml`. Abra o endereço HTTPS gerado nos dois aparelhos. A configuração usa uma única instância gratuita; sessões de pareamento ficam em memória e expiram ao reiniciar o servidor. A instância gratuita pode suspender por inatividade. O vídeo continua usando WebRTC direto entre aparelhos e depende da conectividade da rede. O GitHub Pages continua servindo somente o jogo estático, sem o endpoint de pareamento.
+
 ### Pendências da publicação de teste
 
 O Vite está fixado em 8.3.8 no manifesto e no lockfile. A instalação limpa e a auditoria de segurança (`npm audit`) ficaram bloqueadas pelo acesso ao registro npm. O lockfile foi atualizado com metadados públicos e ainda precisa ser confirmado por uma instalação limpa. A atualização de segurança não foi validada em execução neste ambiente.
