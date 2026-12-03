@@ -270,7 +270,8 @@ export class DrivingSystem {
     if (vr?.active) {
       vr.rig.position.set(this.motion.x, 0, this.motion.z);
       vr.rig.rotation.y = this.motion.heading;
-      vr.camera.position.set(0, this.engine.config.eyeHeight, 0);
+      if (vr.mode === 'phone') vr.camera.position.set(0.36, 1.42, 0.1);
+      else vr.camera.position.set(0, this.engine.config.eyeHeight, 0);
       return;
     }
     const sin = Math.sin(this.motion.heading), cos = Math.cos(this.motion.heading);
@@ -408,6 +409,7 @@ export class DrivingSystem {
     this.motion.steer = 0;
     this.motion.syncAxes();
     this.updateCamera(0, true);
+    if (this.engine.vr?.mode === 'phone') this.engine.vr.recenter();
     return true;
   }
 
@@ -488,13 +490,15 @@ export class DrivingSystem {
   placePlayerNearCar() {
     const spot = this.findPlayerSpot();
     if (!spot) return false;
+    const yaw = Math.atan2(-(this.motion.x - spot.x), -(this.motion.z - spot.z));
     if (this.engine.vr?.active) {
       this.engine.vr.rig.position.set(spot.x, 0, spot.z);
       this.engine.vr.camera.position.set(0, this.engine.config.eyeHeight, 0);
+      if (this.engine.vr.mode === 'phone') this.engine.vr.recenter(yaw - this.engine.vr.rig.rotation.y);
       return true;
     }
     this.engine.camera.position.set(spot.x, this.engine.config.eyeHeight, spot.z);
-    this.engine.controls.yaw = Math.atan2(-(this.motion.x - spot.x), -(this.motion.z - spot.z));
+    this.engine.controls.yaw = yaw;
     this.engine.controls.pitch = -0.08;
     this.engine.controls.applyRotation();
     return true;

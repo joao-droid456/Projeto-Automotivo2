@@ -25,6 +25,7 @@ export class Engine {
     // A neblina do pátio acompanha o alcance do preset.
     this.scene.fog = new THREE.FogExp2(INDOOR_SKY, 0.012);
     this.camera = new THREE.PerspectiveCamera(65, 1, 0.08, 100);
+    this.cameraWorldPosition = new THREE.Vector3();
     this.renderer = createRenderer(container);
     this.reflections = new StaticReflections(this.renderer, this.scene, config);
     this.area = 'inside';
@@ -110,7 +111,7 @@ export class Engine {
     this.applyAtmosphere();
   }
   applyAtmosphere() {
-    const cameraInside = insideWorkshop(this.camera.position, this.config);
+    const cameraInside = insideWorkshop(this.camera.getWorldPosition(this.cameraWorldPosition), this.config);
     this.inside = cameraInside;
     this.scene.background.set(cameraInside ? INDOOR_SKY : OUTDOOR_SKY);
     this.scene.fog.color.set(cameraInside ? INDOOR_SKY : OUTDOOR_SKY);
@@ -121,8 +122,9 @@ export class Engine {
   updateArea() {
     if (!this.outdoor || !this.config) return;
     const driving = Boolean(this.driving?.active);
-    const focus = driving ? this.driving.car.group.position : this.camera.position;
-    const resolved = resolveWorkshopArea(this.camera.position, focus, driving, this.config);
+    const position = this.camera.getWorldPosition(this.cameraWorldPosition);
+    const focus = driving ? this.driving.car.group.position : position;
+    const resolved = resolveWorkshopArea(position, focus, driving, this.config);
     if (resolved.area !== this.area) this.applyArea(resolved.area);
     else if (resolved.inside !== this.inside) this.applyAtmosphere();
   }

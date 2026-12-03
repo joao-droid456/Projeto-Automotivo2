@@ -57,8 +57,8 @@ export class DeviceOrientationController {
     this.camera.quaternion.slerp(this.desiredQuaternion, 1 - Math.exp(-this.smoothing * dt));
   }
 
-  recenter() {
+  recenter(yaw = 0) {
     this.euler.setFromQuaternion(this.targetQuaternion, 'YXZ');
-    this.recenterQuaternion.setFromAxisAngle(this.yawAxis, -this.euler.y);
+    this.recenterQuaternion.setFromAxisAngle(this.yawAxis, yaw - this.euler.y);
   }
 }

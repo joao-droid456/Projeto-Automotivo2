@@ -26,7 +26,7 @@ export class DrivableCar {
     this.body = new THREE.Group();
     this.group.add(this.body);
 
-    this.vehicle = new Vehicle([0, 0, 0], { color, displayOnly: true, serviceWheels: true });
+    this.vehicle = new Vehicle([0, 0, 0], { color, displayOnly: true, serviceWheels: true, clearCabinGlass: true });
     // O veículo didático aponta para -X; a pista usa +Z como frente.
     this.vehicle.group.rotation.y = Math.PI / 2;
     this.body.add(this.vehicle.group);

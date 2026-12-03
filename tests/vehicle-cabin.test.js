@@ -60,6 +60,16 @@ test('interior tem peças identificadas em um único desenho e dimensões dentro
 
 test('o hatch mantém encaixes, envelopes dos pneus e os conjuntos visuais reparáveis', () => {
   const car = new DrivableCar();
+  const glazing = new Set();
+  car.group.traverse(mesh => {
+    if (mesh.material?.userData.inspectionPart === 'glass') glazing.add(mesh.material);
+  });
+  assert.ok(glazing.size > 0);
+  for (const glass of glazing) {
+    assert.equal(glass.transparent, true);
+    assert.equal(glass.depthWrite, false);
+    assert.equal(glass.opacity, 0.12);
+  }
   const carGeometry = car.vehicle.group;
   let triangles = 0;
   carGeometry.traverse(mesh => {

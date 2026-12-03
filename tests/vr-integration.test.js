@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PerspectiveCamera, Scene, Vector3 } from 'three';
+import { Color, FogExp2, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { graphicsPreset } from '../src/graphics/QualityPresets.js';
 import { Engine } from '../src/core/Engine.js';
 import { VRMovement } from '../src/vr/VRMovement.js';
 import { DrivingSystem } from '../src/systems/DrivingSystem.js';
@@ -125,6 +126,43 @@ test('direção VR entra no carro pela proximidade mundial e usa cockpit sem tre
   assert.equal(camera.position.y, config.eyeHeight);
   assert.ok(camera.quaternion.equals(initialQuaternion));
   assert.ok(driving.motion.speedKmh > 20);
+
+  const recentered = [];
+  vr.mode = 'phone';
+  vr.recenter = yaw => recentered.push(yaw);
+  driving.exit();
+  assert.equal(driving.placePlayerNearCar(), true);
+  assert.equal(driving.enter(), true);
+  assert.deepEqual(camera.position.toArray(), [0.36, 1.42, 0.1]);
+  assert.ok(Number.isFinite(recentered[0]));
+  assert.equal(recentered.length, 2);
+});
+
+test('o pátio aparece usando a posição mundial da câmera do celular', () => {
+  const { engine: fixture, rig, camera } = movementRig();
+  const outdoor = { root: {}, lights: { hemi: {}, sun: {} }, backdrop: {} };
+  const engine = Object.assign(Object.create(Engine.prototype), fixture, {
+    config: { width: 40, depth: 40, reconstruction: { gate: { x: 0, z: 20, width: 6 } } },
+    world: { interior: {}, exterior: {}, lights: { hemi: {}, sun: {}, fill: {}, secondary: {} } },
+    cameraWorldPosition: new Vector3(),
+    graphics: graphicsPreset('medium'),
+    outdoor,
+  });
+  engine.scene.background = new Color();
+  engine.scene.fog = new FogExp2();
+  camera.position.y = config.eyeHeight;
+  engine.updateArea();
+  assert.equal(outdoor.root.visible, false);
+  rig.position.z = 18;
+  engine.updateArea();
+  assert.equal(engine.area, 'both');
+  assert.equal(outdoor.root.visible, true);
+  rig.position.z = 30;
+  engine.updateArea();
+  assert.equal(engine.area, 'outside');
+  assert.equal(engine.inside, false);
+  assert.equal(camera.far, engine.graphics.outdoorDistance);
+  assert.equal(outdoor.root.visible, true);
 });
 
 test('Engine atualiza o VR antes da interação e não aplica os controles tradicionais', () => {

@@ -104,6 +104,12 @@ export class Vehicle {
       ? new THREE.MeshStandardMaterial({ color: '#273c47', metalness: 0.37, roughness: 0.2, side: THREE.DoubleSide })
       : new THREE.MeshStandardMaterial({ color: '#344d57', metalness: 0.22, transparent: true, opacity: 0.69, depthWrite: false, side: THREE.DoubleSide });
     glass.userData.inspectionPart = 'glass';
+    if (options.clearCabinGlass) {
+      glass.color.set('#b6d4db');
+      glass.transparent = true;
+      glass.opacity = 0.12;
+      glass.depthWrite = false;
+    }
     round([3.85, 0.36, 1.56], black, [0, 0.51, 0], this.group);
     this.undercarriage = createUndercarriage({ metal, black, rubber, serviceable: options.serviceable });
     this.group.add(this.undercarriage);

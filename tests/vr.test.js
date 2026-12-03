@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Euler, PerspectiveCamera, Scene, Texture } from 'three';
+import { Euler, PerspectiveCamera, Scene, Texture, Vector3 } from 'three';
 import { detectVRSupport, getVRCapabilities } from '../src/vr/Compatibility.js';
 import { DeviceOrientationController } from '../src/vr/DeviceOrientationController.js';
 import { StereoRenderer } from '../src/vr/StereoRenderer.js';
@@ -175,6 +175,13 @@ test('recentralização remove o yaw atual sem nivegar pitch e roll', () => {
   assert.ok(Math.abs(after.y) < 1e-5);
   assert.ok(Math.abs(after.x - before.x) < 1e-5);
   assert.ok(Math.abs(after.z - before.z) < 1e-5);
+  controller.recenter(Math.PI);
+  controller.update(1);
+  const forward = new Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  assert.ok(forward.z > 0, 'No carro, a referência frontal deve apontar para +Z');
+  const drivingPose = new Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+  assert.ok(Math.abs(drivingPose.x - before.x) < 1e-5);
+  assert.ok(Math.abs(drivingPose.z - before.z) < 1e-5);
   controller.disable();
 });
 
@@ -525,6 +532,11 @@ test('VRManager usa tela inteira e sensores no modo celular', async () => {
   target.dispatch('deviceorientation', orientationEvent(90));
   manager.update(1 / 60);
   assert.ok(camera.quaternion.angleTo(before) > 0.001);
+  manager.engine.driving = { active: true };
+  target.dispatch('deviceorientation', orientationEvent(90, 90));
+  manager.recenter();
+  manager.update(1);
+  assert.ok(new Vector3(0, 0, -1).applyQuaternion(camera.quaternion).z > 0.99);
   manager.render(scene, camera);
   const renders = renderer.calls.filter(call => call[0] === 'render');
   assert.equal(renders.length, 1);

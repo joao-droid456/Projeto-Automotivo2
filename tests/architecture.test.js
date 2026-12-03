@@ -262,6 +262,7 @@ test('trocar presets com a engine ativa restaura iluminação, texturas, efeitos
     reflections,
     renderer,
     camera: new THREE.PerspectiveCamera(),
+    cameraWorldPosition: new THREE.Vector3(),
     area: 'inside',
     controls: {},
     driving: {

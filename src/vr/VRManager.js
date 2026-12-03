@@ -228,10 +228,10 @@ export class VRManager {
     else this.onInteract();
   }
 
-  recenter() {
+  recenter(yaw = this.mode === 'phone' && this.engine.driving?.active ? Math.PI : 0) {
     if (!this.active) return;
     if (this.mode === 'phone' || this.mode === 'cardboard') {
-      this.orientation.recenter();
+      this.orientation.recenter(yaw);
       return;
     }
     this.camera.getWorldQuaternion(this.worldQuaternion);
