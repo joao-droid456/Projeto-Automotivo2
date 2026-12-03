@@ -13,6 +13,7 @@ export const WHEEL_TOOLS = [
   { id: 'hand', label: 'Mãos' },
   { id: 'torque', label: 'Torquímetro didático' },
 ];
+export const JACK_TOOL = { id: 'jack', label: 'Macaco' };
 
 export function wheelAlignmentError(angle) {
   if (!Number.isFinite(angle)) return Infinity;
@@ -22,7 +23,7 @@ export function wheelAlignmentError(angle) {
 
 /** Rules only: input may come from a mouse, touch controller or a future XR adapter. */
 export class WheelMaintenanceActivity {
-  constructor(order = [0, 2, 1, 3]) {
+  constructor(order = [0, 2, 1, 3], { requiresJack = false } = {}) {
     if (
       !Array.isArray(order) ||
       order.length !== 4 ||
@@ -31,7 +32,8 @@ export class WheelMaintenanceActivity {
     )
       throw new Error('A roda requer quatro fixadores e uma sequência válida.');
     this.order = [...order];
-    this.phase = 'prepare';
+    this.requiresJack = requiresJack;
+    this.phase = requiresJack ? 'jack' : 'prepare';
     this.tool = 'inspect';
     this.loosened = new Set();
     this.removed = new Set();
@@ -49,20 +51,24 @@ export class WheelMaintenanceActivity {
   }
   get instruction() {
     const instructions = {
+      jack: 'Selecione Macaco e clique no marcador para erguer o carro antes de soltar os fixadores.',
       prepare:
         'O veículo didático está imobilizado em apoios fixos. Selecione Inspeção e clique no marcador do apoio para conferir antes de começar.',
       loosen: `Selecione a chave de soquete. Segure cada fixador 3D e arraste para a esquerda para soltá-lo (${this.loosened.size}/4). A roda permanece bloqueada.`,
       removeBolts: `Selecione Mãos e clique em cada fixador solto para retirá-lo e guardá-lo na bandeja (${this.removed.size}/4).`,
       removeWheel:
         'Com todos os fixadores retirados, selecione Mãos. Segure o pneu ou aro e arraste para fora do cubo; solte para apoiar a roda na área de trabalho.',
+      spare: 'Com Mãos, clique na roda retirada para trocar o pneu furado pelo estepe.',
       returnWheel:
         'Arraste a roda de volta ao anel do cubo. Perto e alinhada, ela se encaixa ao soltar. Shift + arrastar gira a roda para alinhar os alojamentos.',
       installBolts: `Com a roda assentada, mantenha Mãos e clique individualmente nos fixadores da bandeja para iniciá-los sem ferramenta (${this.installed.size}/4).`,
       tighten: `Selecione o torquímetro didático. Segure o fixador ${this.nextBolt + 1} e arraste para a direita. Sequência cruzada: ${this.order.map(i => i + 1).join(' → ')}. Sem torque real presumido.`,
       verify:
         'Selecione Inspeção e clique no centro da roda para conferir assentamento e fixadores. O exercício não autoriza operar um veículo real.',
-      complete:
-        'Troca de roda simulada concluída: retirada, encaixe e fixação conferidos. Resultado salvo. Treinamento real exige supervisão e especificações do veículo.',
+      lower: 'Selecione Macaco e clique no marcador para baixar o carro e concluir a troca.',
+      complete: this.requiresJack
+        ? 'Estepe instalado e carro baixado. Confira se ainda há reparos de funilaria pendentes.'
+        : 'Troca de roda simulada concluída: retirada, encaixe e fixação conferidos. Resultado salvo. Treinamento real exige supervisão e especificações do veículo.',
     };
     return instructions[this.phase];
   }
@@ -75,7 +81,8 @@ export class WheelMaintenanceActivity {
     return { ok: true, message: this.instruction };
   }
   selectTool(id) {
-    if (!WHEEL_TOOLS.some(tool => tool.id === id)) return this.fail('Ferramenta desconhecida.');
+    if (!(id === JACK_TOOL.id && this.requiresJack) && !WHEEL_TOOLS.some(tool => tool.id === id))
+      return this.fail('Ferramenta desconhecida.');
     this.tool = id;
     return this.success();
   }
@@ -83,6 +90,18 @@ export class WheelMaintenanceActivity {
     if (this.phase !== 'prepare' || this.tool !== 'inspect' || supported !== true)
       return this.fail('Confira o apoio virtual com a ferramenta Inspeção.');
     this.phase = 'loosen';
+    return this.success();
+  }
+  operateJack() {
+    if (!this.requiresJack || this.tool !== JACK_TOOL.id || !['jack', 'lower'].includes(this.phase))
+      return this.fail('Use o macaco na etapa de erguer ou baixar o carro.');
+    this.phase = this.phase === 'jack' ? 'loosen' : 'complete';
+    return this.success();
+  }
+
+  takeSpare() {
+    if (this.phase !== 'spare' || this.tool !== 'hand') return this.fail('Use Mãos para pegar o estepe.');
+    this.phase = 'returnWheel';
     return this.success();
   }
   turnBolt(index, delta) {
@@ -134,7 +153,7 @@ export class WheelMaintenanceActivity {
       clearance < WHEEL_MANUAL_LIMITS.clearance
     )
       return this.fail('Puxe a roda um pouco mais para liberar o cubo.');
-    this.phase = 'returnWheel';
+    this.phase = this.requiresJack ? 'spare' : 'returnWheel';
     return this.success();
   }
   canSnap(distance, angle) {
@@ -169,7 +188,7 @@ export class WheelMaintenanceActivity {
   verify() {
     if (this.phase !== 'verify' || this.tool !== 'inspect')
       return this.fail('Conclua a fixação cruzada e selecione Inspeção para conferir.');
-    this.phase = 'complete';
+    this.phase = this.requiresJack ? 'lower' : 'complete';
     return this.success();
   }
 }

@@ -10,6 +10,7 @@ const CAR_HALF_WIDTH = 0.95;
 const CAR_SAMPLES = [-1.3, 0, 1.3];
 const CAR_BOX = CAR_HALF_WIDTH * 2;
 const CRASH_MIN_KMH = 25;
+const TIRE_PUNCTURE_KMH = 70;
 const LIMP_DAMAGE = 0.62;
 const LIMP_KMH = 55;
 
@@ -26,11 +27,14 @@ export class DrivingSystem {
     this.touchHandbrake = false;
     this.marks = new SkidMarks(engine.scene);
     this.smoke = new DriftSmoke(engine.scene);
+    this.smokeDensity = 1;
     this.smokeTimer = 0;
-    this.probe = new THREE.Vector3();
     this.playerPosition = new THREE.Vector3();
     this.cameraTarget = new THREE.Vector3();
+    this.chasePosition = new THREE.Vector3();
     this.lookTarget = new THREE.Vector3();
+    this.lookYaw = 0;
+    this.lookPitch = 0;
     this.lastMark = [null, null];
     this.damage = 0;
     this.crashCooldown = 0;
@@ -44,7 +48,13 @@ export class DrivingSystem {
   }
 
   get needsRepair() {
-    return this.damage > 0.02 || this.car.needsRepair;
+    return Boolean(this.flatWheelId) || this.damage > 0.02 || this.car.needsRepair;
+  }
+
+  get flatWheelLabel() {
+    const id = this.flatWheelId;
+    if (!id) return null;
+    return `Pneu ${id.startsWith('front') ? 'dianteiro' : 'traseiro'} ${id.endsWith('left') ? 'esquerdo' : 'direito'}`;
   }
 
   repairStatus() {
@@ -53,7 +63,8 @@ export class DrivingSystem {
       active: this.active,
       nearby: this.active || this.isNearby(),
       dents: this.car.dentCount(),
-      parts: this.car.components.map(({ label, state, bolts }) => ({ label, state, bolts })),
+      flatWheelLabel: this.flatWheelLabel,
+      parts: this.car.components.map(({ kind, label, state, bolts }) => ({ kind, label, state, bolts })),
     };
   }
 
@@ -76,27 +87,36 @@ export class DrivingSystem {
     for (const box of this.colliders) box.enabled = enabled;
   }
 
-  carBlocked(x, z) {
-    const sin = Math.sin(this.motion.heading), cos = Math.cos(this.motion.heading);
+  carBlocked(x, z, heading = this.motion.heading) {
+    const sin = Math.sin(heading), cos = Math.cos(heading);
     return CAR_SAMPLES.some(offset =>
       this.engine.collision.blocked(x + sin * offset, z + cos * offset, CAR_HALF_WIDTH));
   }
 
-  // Mesmo deslizamento do CollisionSystem, testando os três discos a cada subpasso.
-  moveCar(position, dx, dz) {
+  moveCar(x, z, heading, dx, dz, turn) {
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (CAR_HALF_WIDTH * 0.45)));
-    let blocked = false;
+    const stepX = dx / steps, stepZ = dz / steps;
+    let blockedX = false, blockedZ = false;
     for (let i = 0; i < steps; i++) {
-      if (dx !== 0) {
-        if (!this.carBlocked(position.x + dx / steps, position.z)) position.x += dx / steps;
-        else blocked = true;
+      const beforeX = x, beforeZ = z;
+      if (stepX !== 0) {
+        if (!this.carBlocked(x + stepX, z, heading)) x += stepX;
+        else blockedX = true;
       }
-      if (dz !== 0) {
-        if (!this.carBlocked(position.x, position.z + dz / steps)) position.z += dz / steps;
-        else blocked = true;
+      if (stepZ !== 0) {
+        if (!this.carBlocked(x, z + stepZ, heading)) z += stepZ;
+        else blockedZ = true;
       }
+      if (!turn) continue;
+      // Apenas o avanço ou a ré efetivos sustentam a curva; deslizar de lado não faz o carro pivotar.
+      const sin = Math.sin(heading), cos = Math.cos(heading);
+      const expected = stepX * sin + stepZ * cos;
+      if (Math.abs(expected) < 1e-6) continue;
+      const travelled = (x - beforeX) * sin + (z - beforeZ) * cos;
+      const next = heading + (turn / steps) * clamp(travelled / expected, 0, 1);
+      if (next !== heading && !this.carBlocked(x, z, next)) heading = next;
     }
-    return blocked;
+    return { x, z, heading, blockedX, blockedZ };
   }
 
   isNearby() {
@@ -123,13 +143,25 @@ export class DrivingSystem {
   readInput() {
     const controls = this.engine.controls;
     const vrInput = this.engine.vr?.active ? this.engine.vr.input : null;
-    const keys = vrInput?.keys || controls.keys;
-    const stick = vrInput?.move || controls.stick;
+    const keys = vrInput?.keys ?? controls.keys;
     const has = (...codes) => codes.some(code => keys.has(code));
+    const keySteer = Number(has('KeyD', 'ArrowRight')) - Number(has('KeyA', 'ArrowLeft'));
+    const keyboardSteering = keySteer !== 0;
+    const handbrake = has('Space') || this.touchHandbrake;
+    if (vrInput) {
+      return {
+        throttle: -vrInput.move.y,
+        steer: vrInput.move.x,
+        keyboardSteering,
+        handbrake,
+      };
+    }
+    const { stick } = controls;
     return {
       throttle: clamp(Number(has('KeyW', 'ArrowUp')) - Number(has('KeyS', 'ArrowDown')) - stick.y, -1, 1),
-      steer: clamp(Number(has('KeyD', 'ArrowRight')) - Number(has('KeyA', 'ArrowLeft')) + stick.x, -1, 1),
-      handbrake: has('Space') || this.touchHandbrake,
+      steer: clamp(keySteer + stick.x, -1, 1),
+      keyboardSteering,
+      handbrake,
     };
   }
 
@@ -141,39 +173,46 @@ export class DrivingSystem {
       this.smoke.update(dt, this.engine.camera);
       return;
     }
+    if (this.flatWheelId) {
+      this.car.update(dt);
+      this.smoke.update(dt, this.engine.camera);
+      this.updateCamera(dt);
+      return;
+    }
     const input = this.readInput();
-    const previousX = this.motion.x, previousZ = this.motion.z;
-    this.motion.step(dt, input);
+    const previousX = this.motion.x, previousZ = this.motion.z, previousHeading = this.motion.heading;
+    if (!this.motion.step(dt, input)) return;
     const movedX = this.motion.x - previousX, movedZ = this.motion.z - previousZ;
-    const impactSpeed = this.motion.speed;
-    this.probe.set(previousX, 0, previousZ);
-    let blocked = this.moveCar(this.probe, movedX, movedZ);
-    if (blocked) {
+    const turn = this.motion.heading - previousHeading;
+    let movement = this.moveCar(previousX, previousZ, previousHeading, movedX, movedZ, turn);
+    if (movement.blockedX || movement.blockedZ) {
       // Pilhas de pneus cedem ao impacto: os pneus voam e o carro segue sem amassar.
       const stack = this.tireStackAt(previousX + movedX, previousZ + movedZ);
       if (stack) {
-        stack.knock(movedX, movedZ, impactSpeed);
-        this.onTireKnock?.(impactSpeed);
-        this.probe.set(previousX, 0, previousZ);
-        blocked = this.moveCar(this.probe, movedX, movedZ);
+        stack.knock(movedX, movedZ, this.motion.speed);
+        this.onTireKnock?.(this.motion.speed);
+        movement = this.moveCar(previousX, previousZ, previousHeading, movedX, movedZ, turn);
       }
     }
-    if (blocked) {
-      const h = Math.min(dt, 0.05);
-      this.motion.x = this.probe.x; this.motion.z = this.probe.z;
-      this.motion.vx = (this.probe.x - previousX) / h;
-      this.motion.vz = (this.probe.z - previousZ) / h;
-      this.motion.syncAxes();
-    }
-    if (blocked && this.crashCooldown <= 0 && impactSpeed * 3.6 >= CRASH_MIN_KMH) {
-      const distance = Math.hypot(movedX, movedZ) || 1;
-      this.crash(impactSpeed, movedX / distance, movedZ / distance);
-    }
+    const { x, z, heading, blockedX, blockedZ } = movement;
+    const impactX = blockedX ? this.motion.vx : 0;
+    const impactZ = blockedZ ? this.motion.vz : 0;
+    this.motion.x = x;
+    this.motion.z = z;
+    this.motion.heading = heading;
+    this.motion.vx -= impactX;
+    this.motion.vz -= impactZ;
+    if (blockedX || blockedZ || heading !== previousHeading + turn) this.motion.syncAxes();
     this.applyPose();
+    const impactSpeed = Math.hypot(impactX, impactZ);
+    if (this.crashCooldown <= 0 && impactSpeed * 3.6 >= CRASH_MIN_KMH) {
+      this.crash(impactSpeed, impactX / impactSpeed, impactZ / impactSpeed);
+    }
     this.updateCollider();
     this.car.update(dt, {
       speed: this.motion.longitudinalSpeed,
       steer: this.motion.steer,
+      turnAcceleration: (previousHeading - heading) * this.motion.longitudinalSpeed / Math.min(dt, 0.05),
       brake: input.throttle < 0 && this.motion.longitudinalSpeed > 0.4,
     });
     this.updateMarks(input);
@@ -181,7 +220,14 @@ export class DrivingSystem {
     this.updateCamera(dt);
   }
 
+  setSmokeDensity(density) {
+    this.smokeDensity = density;
+    this.smokeTimer = 0;
+    if (!density) this.smoke.clear();
+  }
+
   updateSmoke(dt, input) {
+    if (!this.smokeDensity) return;
     this.smoke.update(dt, this.engine.camera);
     const slipping =
       this.motion.drifting || (input.handbrake && Math.abs(this.motion.longitudinalSpeed) > 4);
@@ -192,7 +238,7 @@ export class DrivingSystem {
     this.smokeTimer -= dt;
     if (this.smokeTimer > 0) return;
     const slip = Math.min(1, Math.abs(this.motion.lateralSpeed) / 5 + (input.handbrake ? 0.4 : 0));
-    this.smokeTimer = 0.055 - slip * 0.025;
+    this.smokeTimer = (0.055 - slip * 0.025) / this.smokeDensity;
     const sin = Math.sin(this.motion.heading), cos = Math.cos(this.motion.heading);
     for (const side of [-1, 1]) {
       const wx = this.motion.x + side * 0.84 * cos - 1.21 * sin;
@@ -229,17 +275,44 @@ export class DrivingSystem {
     }
     const sin = Math.sin(this.motion.heading), cos = Math.cos(this.motion.heading);
     const speed = Math.abs(this.motion.longitudinalSpeed);
-    const distance = 6.2 + Math.min(2.4, speed * 0.07);
-    const height = 2.5 + Math.min(0.7, speed * 0.02);
+    const angle = this.motion.heading + this.lookYaw;
+    const distance = this.flatWheelId ? 3.8 : 4.6 + Math.min(1.5, speed * 0.05);
+    const height = 2.2 + this.lookPitch + Math.min(0.6, speed * 0.015);
     const camera = this.engine.camera;
-    this.cameraTarget.set(this.motion.x - sin * distance, height, this.motion.z - cos * distance);
-    if (snap) camera.position.copy(this.cameraTarget);
-    else camera.position.lerp(this.cameraTarget, 1 - Math.exp(-5 * dt));
-    this.lookTarget.set(this.motion.x + sin * 4.5, 1.15, this.motion.z + cos * 4.5);
-    camera.lookAt(this.lookTarget);
+    this.cameraTarget.set(
+      this.motion.x - Math.sin(angle) * distance,
+      height,
+      this.motion.z - Math.cos(angle) * distance,
+    );
+    if (snap) this.chasePosition.copy(this.cameraTarget);
+    else this.chasePosition.lerp(this.cameraTarget, 1 - Math.exp(-9 * dt));
+    camera.position.copy(this.chasePosition);
     if (this.shake > 0.001) {
-      camera.position.x += (Math.random() - 0.5) * this.shake;
-      camera.position.y += (Math.random() - 0.5) * this.shake * 0.6;
+      camera.position.x += Math.sin(this.car.time * 53) * this.shake * 0.3;
+      camera.position.y += Math.cos(this.car.time * 67) * this.shake * 0.2;
+    }
+    this.keepCameraClear(camera.position, distance);
+    const lead = this.flatWheelId ? 0 : 1.35;
+    this.lookTarget.set(this.motion.x + sin * lead, 1.05, this.motion.z + cos * lead);
+    camera.lookAt(this.lookTarget);
+  }
+
+  keepCameraClear(position, distance) {
+    let dx = position.x - this.motion.x, dz = position.z - this.motion.z;
+    const length = Math.hypot(dx, dz);
+    if (length > distance) {
+      dx *= distance / length;
+      dz *= distance / length;
+      position.x = this.motion.x + dx;
+      position.z = this.motion.z + dz;
+    }
+    const steps = Math.ceil(Math.min(length, distance) / 0.25);
+    for (let i = 1; i <= steps; i++) {
+      if (!this.engine.collision.blocked(this.motion.x + dx * i / steps, this.motion.z + dz * i / steps, 0.24))
+        continue;
+      position.x = this.motion.x + dx * (i - 1) / steps;
+      position.z = this.motion.z + dz * (i - 1) / steps;
+      return;
     }
   }
 
@@ -268,16 +341,49 @@ export class DrivingSystem {
     const frontal = nx * Math.sin(h) + nz * Math.cos(h);
     const zone = frontal > 0.35 ? 'front' : frontal < -0.35 ? 'rear' : 'side';
     this.car.damagePart(zone, sideSum >= 0 ? 1 : -1);
+    if (speed * 3.6 > TIRE_PUNCTURE_KMH && !this.flatWheelId) {
+      const lateral = nx * Math.cos(h) - nz * Math.sin(h);
+      this.flatWheelId = `${frontal < 0 ? 'rear' : 'front'}-wheel-${lateral < 0 ? 'right' : 'left'}`;
+      this.car.showFlatTire(this.flatWheelId, true);
+      this.motion.vx = this.motion.vz = 0;
+      this.motion.steer = 0;
+      this.motion.syncAxes();
+    }
     this.shake = 0.1 + severity * 0.22;
     this.crashCooldown = 0.9;
     if (this.damage >= LIMP_DAMAGE) this.motion.maxSpeed = LIMP_KMH / 3.6;
     this.onCrash?.(this.damage, Math.round(speed * 3.6));
   }
 
+  finishWheelReplacement(wheelId) {
+    if (this.active || !this.flatWheelId || wheelId !== this.flatWheelId) return false;
+    this.car.showFlatTire(wheelId, false);
+    this.flatWheelId = undefined;
+    this.repair();
+    return true;
+  }
+
+  punctureInspection() {
+    const wheelId = this.flatWheelId;
+    if (this.active || !wheelId) return null;
+    return {
+      name: 'Carro de testes · troca de pneu',
+      root: this.car.group,
+      vehicle: this.car.vehicle,
+      wheelReplacement: {
+        wheelId,
+        label: this.flatWheelLabel,
+        showSpare: () => this.car.showFlatTire(wheelId, false),
+        complete: () => this.finishWheelReplacement(wheelId),
+        restore: () => this.car.showFlatTire(wheelId, this.flatWheelId === wheelId),
+      },
+    };
+  }
+
   repair() {
     if (!this.needsRepair) return false;
-    // A conclusão só acontece quando o serviço manual terminou de fato.
-    if (this.car.needsRepair) return false;
+    // A conclusão depende de todos os danos da carroceria e da roda.
+    if (this.flatWheelId || this.car.needsRepair) return false;
     this.damage = 0;
     this.shake = 0;
     this.car.settleRepair();
@@ -287,13 +393,19 @@ export class DrivingSystem {
   }
 
   enter() {
-    if (this.active || !this.isNearby()) return false;
+    if (this.active || this.flatWheelId || !this.isNearby()) return false;
     this.active = true;
     this.nearby = false;
     this.setCollidersEnabled(false);
     this.engine.controls.clear();
+    this.lookYaw = this.lookPitch = 0;
+    this.engine.controls.onLook = (yaw, pitch) => {
+      this.lookYaw = clamp(this.lookYaw - yaw, -1.2, 1.2);
+      this.lookPitch = clamp(this.lookPitch + pitch, -0.65, 1.25);
+    };
     this.engine.vrMovement?.reset();
     this.motion.vx = this.motion.vz = 0;
+    this.motion.steer = 0;
     this.motion.syncAxes();
     this.updateCamera(0, true);
     return true;
@@ -301,7 +413,10 @@ export class DrivingSystem {
 
   findPlayerSpot() {
     const h = this.motion.heading, cos = Math.cos(h), sin = Math.sin(h);
-    for (const [lx, lz] of [[-2.5, 0], [2.5, 0], [0, -3.4], [0, 3.4], [-2.9, 1.8], [2.9, 1.8]]) {
+    for (const [lx, lz] of [
+      [-2.5, 0], [2.5, 0], [0, -3.4], [0, 3.4], [-2.9, 1.8], [2.9, 1.8],
+      [-2.9, -1.8], [2.9, -1.8], [-3.8, 0], [3.8, 0], [0, -4.1], [0, 4.1],
+    ]) {
       const x = this.motion.x + lx * cos + lz * sin;
       const z = this.motion.z - lx * sin + lz * cos;
       if (!this.engine.collision.blocked(x, z)) return { x, z };
@@ -312,7 +427,9 @@ export class DrivingSystem {
   exit() {
     if (!this.active) return false;
     const spot = this.findPlayerSpot();
+    if (!spot) return false;
     this.active = false;
+    this.engine.controls.onLook = undefined;
     this.motion.vx = this.motion.vz = 0;
     this.motion.syncAxes();
     this.car.update(0, { speed: 0, steer: 0 });
@@ -320,13 +437,6 @@ export class DrivingSystem {
     this.updateCollider();
     this.engine.controls.clear();
     this.engine.vrMovement?.reset();
-    if (!spot) {
-      if (this.engine.vr?.active) {
-        this.engine.vr.rig.position.fromArray(this.engine.config.spawn);
-        this.engine.vr.camera.position.set(0, this.engine.config.eyeHeight, 0);
-      } else this.engine.controls.reset();
-      return true;
-    }
     if (this.engine.vr?.active) {
       this.engine.vr.rig.position.set(spot.x, 0, spot.z);
       this.engine.vr.camera.position.set(0, this.engine.config.eyeHeight, 0);
@@ -343,6 +453,7 @@ export class DrivingSystem {
   cancel() {
     if (!this.active) return;
     this.active = false;
+    this.engine.controls.onLook = undefined;
     this.motion.vx = this.motion.vz = 0;
     this.motion.syncAxes();
     this.setCollidersEnabled(true);
@@ -353,9 +464,12 @@ export class DrivingSystem {
   reset() {
     const { spawn, heading } = this.engine.outdoor.layout;
     this.active = false;
+    this.engine.controls.onLook = undefined;
     this.nearby = false;
     this.touchHandbrake = false;
     this.damage = 0;
+    if (this.flatWheelId) this.car.showFlatTire(this.flatWheelId, false);
+    this.flatWheelId = undefined;
     this.crashCooldown = 0;
     this.shake = 0;
     this.motion.setPose(spawn[0], spawn[1], heading);

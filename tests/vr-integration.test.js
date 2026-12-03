@@ -117,6 +117,7 @@ test('direção VR entra no carro pela proximidade mundial e usa cockpit sem tre
   const initialQuaternion = camera.quaternion.clone();
   driving.shake = 1;
   vr.input.keys.add('KeyW');
+  vr.input.move.y = -1;
   for (let i = 0; i < 90; i++) driving.update(1 / 60);
   assert.equal(vr.rig.position.x, driving.motion.x);
   assert.equal(vr.rig.position.z, driving.motion.z);

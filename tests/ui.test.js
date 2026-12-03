@@ -31,7 +31,6 @@ test('interface oferece o modo celular em tela cheia quando sensores e toque est
     else globalThis.document = original;
   }
 });
-
 test('aproximar, operar e sair do elevador atualiza o HUD sem interromper os quadros', () => {
   const original = globalThis.document;
   const nodes = new Map();
@@ -77,9 +76,14 @@ test('aproximar, operar e sair do elevador atualiza o HUD sem interromper os qua
     assert.equal(nodes.get('repair-card').classList.contains('hidden'), false);
     assert.match(nodes.get('repair-dents').textContent, /2 amassados/);
     assert.equal(nodes.get('repair-part').textContent, '✓ Peças em ordem');
-    ui.updateRepair({ nearby: true, active: false, dents: 0, parts: [{ label: 'Farol dianteiro esquerdo', state: 'damaged', bolts: 1 }] });
-    assert.match(nodes.get('repair-dents').textContent, /planchada/);
-    assert.match(nodes.get('repair-part').textContent, /soltar parafusos 1\/3/);
+    ui.updateRepair({ nearby: true, active: false, dents: 0, parts: [
+      { kind: 'farol', label: 'Farol dianteiro esquerdo', state: 'damaged', bolts: 0 },
+      { kind: 'lanterna', label: 'Lanterna traseira direita', state: 'damaged', bolts: 1 },
+    ] });
+    assert.match(nodes.get('repair-dents').textContent, /Lataria em ordem/);
+    assert.match(nodes.get('repair-part').textContent, /Farol dianteiro esquerdo · troca manual/);
+    assert.match(nodes.get('repair-part').textContent, /Lanterna traseira direita: soltar parafusos 1\/3/);
+    assert.match(nodes.get('repair-tip').textContent, /E ou toque em Interagir/);
     ui.updateRepair({ nearby: false, active: false, dents: 2, parts: [] });
     assert.equal(nodes.get('repair-card').classList.contains('hidden'), true);
     ui.updateDrive(null);

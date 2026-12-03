@@ -20,7 +20,7 @@ export class AppUI {
         <div id="objective" class="objective"></div><div class="crosshair" aria-hidden="true"></div>
         <button id="interact" class="interact hidden"><span class="key">E</span><span><strong id="target-name"></strong><small id="target-action">Conhecer equipamento · demonstração</small></span></button>
         <div id="drive-hud" class="hidden" aria-live="off"><span class="drive-readout"><strong id="drive-speed">0</strong><small>km/h</small></span><span id="drive-gear">N</span><button id="touch-brake" aria-label="Freio de mão">FREIO DE MÃO</button></div>
-        <div id="repair-card" class="repair-card hidden"><strong>Reparo necessário</strong><small id="repair-dents"></small><small id="repair-part"></small><small id="repair-tip" class="repair-tip">1 · martelo de plancha &nbsp; 2 · chave catraca</small></div>
+        <div id="repair-card" class="repair-card hidden"><strong>Reparo necessário</strong><small id="repair-dents"></small><small id="repair-part"></small><small id="repair-tip" class="repair-tip"></small></div>
         <div class="hud-bottom"><span id="mode-label">EXPLORAÇÃO LIVRE</span><span class="desktop-hint">W A S D · mover &nbsp; Mouse · olhar &nbsp; ESC · pausar</span><span id="progress-label"></span></div>
         <div id="mobile-controls"><div id="look-zone" aria-label="Arraste para olhar"></div><div id="joystick" aria-label="Joystick de movimento"><div id="stick"></div></div><span class="touch-tip">Arraste à direita para olhar</span></div>
       </div>
@@ -45,17 +45,17 @@ export class AppUI {
             ? this.$('panel')
             : null;
         if (!dialog || e.key !== 'Tab') return;
-        const focusable = [
-          ...dialog.querySelectorAll('button:not([disabled]), input, select, [tabindex="0"]'),
-        ];
+        const focusable = [...dialog.querySelectorAll('button:not([disabled]), input, select, [tabindex="0"]')]
+          .filter(element => !element.closest('.hidden, [hidden]'));
         const first = focusable[0],
           last = focusable.at(-1);
-        if (e.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || !focusable.includes(active))) {
           e.preventDefault();
           last?.focus();
         } else if (
           !e.shiftKey &&
-          (document.activeElement === last || !dialog.contains(document.activeElement))
+          (active === last || !focusable.includes(active))
         ) {
           e.preventDefault();
           first?.focus();
@@ -108,22 +108,26 @@ export class AppUI {
     if (!visible) return;
 
     const dents = status.dents
-      ? `Lataria: ${status.dents} amassado${status.dents > 1 ? 's' : ''} · martelo (1)`
-      : '✓ Lataria planchada';
+      ? `Lataria: ${status.dents} amassado${status.dents > 1 ? 's' : ''}`
+      : '✓ Lataria em ordem';
 
     const pending = status.parts.filter(part => part.state !== 'new');
 
     const part = pending
       .map(item =>
-        item.state === 'damaged'
+        item.kind === 'farol'
+          ? `${item.label} · troca manual`
+          : item.state === 'damaged'
           ? `${item.label}: soltar parafusos ${item.bolts}/3 · chave (2)`
           : `${item.label}: instalar peça nova ${item.bolts}/3 · chave (2)`,
       )
       .join(' · ') || '✓ Peças em ordem';
 
-    const tip = status.active
-      ? 'Pare, saia do carro (E) e pegue a ferramenta'
-      : '1 martelo de plancha · 2 chave catraca · clique no alvo';
+    const tip = status.flatWheelLabel
+      ? `${status.flatWheelLabel} furado · ${status.active ? 'E para sair' : 'E para abrir a troca com macaco'}`
+      : status.active
+        ? 'Pare e saia do carro (E) para reparar'
+        : 'E ou toque em Interagir para abrir os reparos';
 
     if (this.repairDents !== dents) {
       this.repairDents = dents;

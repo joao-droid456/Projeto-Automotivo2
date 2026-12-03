@@ -101,13 +101,13 @@ export class InspectionPanel {
     this.tooltip.style.top = `${Math.max(8, Math.min(y - rect.top + 18, rect.height - 150))}px`;
   }
 
-  practices(list = [], activeId = null) {
+  practices(list = [], activeId = null, title = 'PRÁTICAS · CLIQUE PARA COMEÇAR') {
     const box = this.element.querySelector('.inspection-practices');
     box.classList.toggle('hidden', !list.length);
     box.replaceChildren();
     if (!list.length) return;
     const label = document.createElement('small');
-    label.textContent = 'PRÁTICAS · CLIQUE PARA COMEÇAR';
+    label.textContent = title;
     box.append(label);
     for (const item of list) {
       const button = document.createElement('button');

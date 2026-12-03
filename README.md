@@ -4,7 +4,7 @@ Simulador educativo de oficina automotiva em JavaScript, HTML, CSS, Three.js e V
 
 ## Executar
 
-Requer Node.js 24.16 ou versão compatível com o Vite instalado, npm e navegador com WebGL 2.
+Requer Node.js 24, npm e navegador com WebGL 2. A publicação usa a mesma linha do Node.js.
 
 ```sh
 npm ci
@@ -29,7 +29,9 @@ ESLint verifica todo o código em src, testes, scripts e configurações. `forma
 
 **Troca manual de roda:** na janela de inspeção do carro didático, selecione a roda dianteira esquerda e escolha **Trocar roda — interação manual**. Solte os fixadores por gesto, retire a roda por arraste, alinhe/encaixe e fixe novamente nas peças 3D. Veja [passo a passo, arquivos e testes](docs/roda-manual.md).
 
-**Pista externa e carro dirigível:** saia pelo portão ou nasça no pátio, aproxime-se do carro de testes e pressione **E** para dirigir. **W/S** aceleram/freiam e dão ré, **A/D** viram, **ESPAÇO** é o freio de mão — com velocidade e esterço simultâneos o carro derrapa e deixa marcas de pneu no asfalto. A aceleração é progressiva, estilo Need for Speed (0 a 100 km/h em ~7,7 s), e a velocidade máxima é **150 km/h**. Batidas acima de 25 km/h amassam a carroceria e quebram uma peça (farol, lanterna ou retrovisor): os danos se acumulam, aparecem no HUD e, quando graves, limitam o carro a 55 km/h. Para consertar, pare, saia do carro (**E**) e abra o diagnóstico do veículo: planche cada amassado com o **martelo de plancha (1)** em três golpes, das bordas para o centro, e troque a peça danificada com a **chave catraca (2)** — solte os três parafusos em cruz, remova a peça quebrada e aperte os três parafusos da peça nova. A placa de reparo mostra o que falta; só com a chapa planchada e a peça trocada o carro é liberado. O pátio tem pista com zebras e curvas, área verde com árvores e arbustos, cerca e horizonte distante. Veja [arquitetura](docs/arquitetura.md#pátio-pista-e-recorte-por-área).
+**Pista externa e carro dirigível:** saia pelo portão ou nasça no pátio, aproxime-se do carro de testes e pressione **E** para dirigir. **W/S** aceleram/freiam e dão ré, **A/D** viram com resposta progressiva na saída e curvas mais abertas em alta velocidade, **ESPAÇO** é o freio de mão — com velocidade e esterço simultâneos o carro derrapa e deixa marcas de pneu no asfalto. A aceleração é progressiva, estilo Need for Speed (0 a 100 km/h em ~7,7 s), e a velocidade máxima é **150 km/h**. Batidas acima de 25 km/h amassam a carroceria e quebram uma peça (farol, lanterna ou retrovisor): os danos se acumulam, aparecem no HUD e, quando graves, limitam o carro a 55 km/h. Para reparar, pare, saia do carro (**E**) e pressione **E** novamente ou toque em **Interagir**. Na inspeção de reparos, gire o carro e clique em cada amassado para recuperar a chapa aos poucos. Para trocar um farol, trabalhe no conector e nos fixadores, retire o conjunto trincado, leve a peça nova da bandeja ao alojamento e acione a luz de teste. Cada etapa dá retorno imediato. Você pode alternar serviços e retomar a etapa em que parou enquanto a oficina estiver aberta. A **chave catraca (2)** serve para lanternas traseiras e retrovisores. O HUD mostra o que ainda falta para concluir o serviço. O pátio tem pista com zebras e curvas, área verde com árvores e arbustos, cerca e horizonte distante. Veja [arquitetura](docs/arquitetura.md#pátio-pista-e-recorte-por-área).
+
+**Pneu furado na pista.** Um impacto acima de **70 km/h** na direção bloqueada pelo obstáculo fura um pneu e imobiliza o carro. Saia com **E** e pressione **E** ao lado do veículo para abrir a troca. Use o **Macaco** para erguer o carro, retire a roda, coloque o estepe, aperte os fixadores em cruz e baixe o carro com o macaco. Os reparos de carroceria continuam pendentes até serem concluídos.
 
 **Recorte por área:** dentro da oficina o exterior não é desenhado e, fora dela, interior e equipamentos ficam ocultos; na faixa do portão as duas partes aparecem. A troca também ajusta luzes, neblina e alcance da câmera. O `shell` da oficina (paredes, portão, telhado) permanece visível dos dois lados. No pátio a neblina exponencial é densa (estilo Silent Hill): árvores e cerca surgem gradualmente do cinza e o horizonte desaparece; no interior ela fica leve para não atrapalhar as práticas.
 
@@ -59,13 +61,14 @@ Na tela inicial do celular, **Modo celular · Olhar ao mover** usa a tela inteir
 - **Celular:** o jogo solicita orientação horizontal e tela cheia, respeitando as áreas seguras. Não é necessário conectar o celular ao computador.
 - **Painéis:** janelas de inspeção, bancada, óleo e reparos dependem do DOM e são abertas somente após sair do modo imersivo. A posição e o estado da oficina são preservados.
 
-Para abrir pelo celular na mesma rede, inicie o Vite escutando a interface de rede e use o endereço LAN mostrado no terminal:
+Para abrir pelo celular na mesma rede, gere o build e sirva a prévia no endereço LAN informado no terminal:
 
 ```sh
-npm run dev -- --host 0.0.0.0
+npm run build
+npm run preview -- --host 0.0.0.0
 ```
 
-Esse endereço HTTP serve para o modo tradicional. WebXR e sensores de orientação normalmente exigem **HTTPS**; sirva o build por um proxy HTTPS ou túnel confiável e abra esse endereço no celular. Não é necessário atualizar o Three.js nem instalar dependências de runtime adicionais.
+Esse endereço HTTP serve para o modo tradicional. WebXR e sensores de orientação normalmente exigem **HTTPS**. Encaminhe a prévia por um proxy HTTPS ou túnel confiável e abra esse endereço no celular. Mantenha o servidor de desenvolvimento em `localhost` enquanto usar o Vite 8.3.5. [Aviso de segurança do Vite](https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7)
 
 A implementação fica em `src/vr/`: `Compatibility` detecta suporte, `DeviceOrientationController` converte os sensores em pose, `StereoRenderer` desenha uma câmera por olho, `VRHUD` oferece recentralização e saída, `VRInput` reúne teclado/gamepad/toque e `VRManager` coordenada entrada, saída e restauração. `VRMovement` aplica locomoção relativa à cabeça com a colisão existente. O `Engine` mantém um único loop e o `Game` preserva o modo tradicional.
 

@@ -1,4 +1,4 @@
-const MOVEMENT_CODES = new Set([
+const HELD_CODES = new Set([
   'KeyW',
   'KeyA',
   'KeyS',
@@ -7,6 +7,9 @@ const MOVEMENT_CODES = new Set([
   'ArrowDown',
   'ArrowLeft',
   'ArrowRight',
+  'ShiftLeft',
+  'ShiftRight',
+  'Space',
 ]);
 const ACTION_CODES = new Set(['KeyE', 'KeyR', 'Escape']);
 
@@ -59,7 +62,7 @@ export class VRInput {
 
   onKeyDown(event) {
     if (!this.active || /INPUT|SELECT|TEXTAREA/.test(event.target?.tagName || '')) return;
-    if (MOVEMENT_CODES.has(event.code)) {
+    if (HELD_CODES.has(event.code)) {
       event.preventDefault?.();
       this.keys.add(event.code);
       return;

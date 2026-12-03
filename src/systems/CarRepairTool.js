@@ -2,26 +2,17 @@ import * as THREE from 'three';
 import { disposeObject3D } from '../utils/DisposeUtils.js';
 
 const REACH = 4.5;
-const SWING = {
-  martelo: { time: 0.44, impact: 0.56 },
-  chave: { time: 0.34, impact: 0.5 },
-};
+const SWING_DURATION = 0.22;
+const SWING_CONTACT = 0.32;
 const BASE = {
-  martelo: {
-    position: new THREE.Vector3(0.18, -0.27, -0.6),
-    rotation: new THREE.Euler(-1.04, 0.14, -0.22),
-  },
-  chave: {
-    position: new THREE.Vector3(0.17, -0.24, -0.62),
-    rotation: new THREE.Euler(-1.02, 0.16, -0.24),
-  },
+  position: new THREE.Vector3(0.17, -0.24, -0.62),
+  rotation: new THREE.Euler(-1.02, 0.16, -0.24),
 };
 
-/** Ferramentas de funilaria em primeira pessoa: martelo de plancha e chave catraca. */
+/** Chave catraca em primeira pessoa para lanternas e retrovisores. */
 export class CarRepairTool {
   constructor(engine) {
     this.engine = engine;
-    this.tool = null;
     this.equipped = false;
     this.enabled = false;
     this.swinging = false;
@@ -35,8 +26,8 @@ export class CarRepairTool {
     this.raycaster = new THREE.Raycaster();
     this.center = new THREE.Vector2(0, 0);
     this.abort = new AbortController();
-    this.models = { martelo: this.buildHammer(), chave: this.buildWrench() };
-    for (const model of Object.values(this.models)) engine.camera.add(model);
+    this.model = this.buildWrench();
+    engine.camera.add(this.model);
     if (!engine.camera.parent) engine.scene.add(engine.camera);
     const surfaces = [engine.renderer.domElement];
     const lookZone = globalThis.document?.getElementById?.('look-zone');
@@ -74,27 +65,6 @@ export class CarRepairTool {
     }
   }
 
-  buildHammer() {
-    const group = new THREE.Group();
-    group.name = 'martelo de plancha em mãos';
-    const steel = new THREE.MeshStandardMaterial({ color: '#8d9794', roughness: 0.36, metalness: 0.75 });
-    const wood = new THREE.MeshStandardMaterial({ color: '#7a5535', roughness: 0.82, metalness: 0.05 });
-    const dark = new THREE.MeshStandardMaterial({ color: '#262b2b', roughness: 0.85, metalness: 0.15 });
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.016, 0.44, 8), wood);
-    handle.position.y = 0.18;
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.1, 8), dark);
-    grip.position.y = -0.02;
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.035, 8), steel);
-    collar.position.y = 0.4;
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.072, 0.21), steel);
-    head.position.y = 0.43;
-    const face = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.02), dark);
-    face.position.set(0, 0.43, 0.104);
-    group.add(handle, grip, collar, head, face);
-    this.prepareModel(group, 'martelo');
-    return group;
-  }
-
   buildWrench() {
     const group = new THREE.Group();
     group.name = 'chave catraca em mãos';
@@ -112,43 +82,28 @@ export class CarRepairTool {
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.16, 10), dark);
     grip.position.y = -0.27;
     group.add(bar, collar, socket, crossbar, grip);
-    this.prepareModel(group, 'chave');
-    return group;
-  }
-
-  prepareModel(group, tool) {
     group.traverse(object => {
       if (!object.isMesh) return;
       object.castShadow = false;
       object.receiveShadow = false;
     });
-    group.position.copy(BASE[tool].position);
-    group.rotation.copy(BASE[tool].rotation);
+    group.position.copy(BASE.position);
+    group.rotation.copy(BASE.rotation);
     group.scale.setScalar(1.3);
     group.visible = false;
+    return group;
   }
 
   canUse() {
-    return this.equipped && Boolean(this.tool) && this.enabled && !this.engine.driving?.active;
+    return this.equipped && this.enabled && !this.engine.driving?.active;
   }
 
-  select(tool) {
-    if (!tool || !this.enabled) return;
-    this.equip(tool);
-  }
-
-  equip(tool) {
-    if (!tool) return;
+  equip() {
     if (this.engine.driving?.active) {
       this.onMessage?.('Saia do carro (E) antes de pegar as ferramentas.');
       return;
     }
-    if (this.equipped && this.tool === tool) {
-      this.setEquipped(false);
-      return;
-    }
-    this.tool = tool;
-    this.setEquipped(true);
+    this.setEquipped(!this.equipped);
   }
 
   setEquipped(value, silent = false) {
@@ -162,17 +117,11 @@ export class CarRepairTool {
       this.onMessage?.('Ferramenta guardada.');
       return;
     }
-    this.onMessage?.(
-      this.tool === 'martelo'
-        ? 'Martelo de plancha na mão. Mire cada amassado cinza e clique 3 vezes, trabalhando das bordas para o centro.'
-        : 'Chave catraca na mão. Clique na peça danificada para soltar os 3 parafusos; depois instale a peça nova no mesmo ponto.',
-    );
+    this.onMessage?.('Chave catraca na mão. Mire na lanterna traseira ou no retrovisor e clique para soltar as fixações.');
   }
 
   refreshModels() {
-    for (const [name, model] of Object.entries(this.models)) {
-      model.visible = this.equipped && this.enabled && name === this.tool;
-    }
+    this.model.visible = this.equipped && this.enabled;
   }
 
   strike() {
@@ -184,31 +133,19 @@ export class CarRepairTool {
     }
     const pick = this.pickCar();
     if (!pick) return;
-    if (this.tool === 'martelo') {
-      if (!driving.car.hasDentAt(pick.hit.point)) {
-        this.onMessage?.('Mire a cabeça do martelo em um amassado cinza — a chapa lisa não precisa de plancha.');
-        return;
-      }
-    } else if (!pick.component) {
-      this.onMessage?.('Aponte a chave para a peça danificada indicada na placa de reparo.');
-      return;
-    } else if (pick.component.state === 'new') {
-      this.onMessage?.(`${pick.component.label} já foi substituída. Falta: ${this.remainingHint(driving)}.`);
+    const { component } = pick;
+    if (!component || component.kind === 'farol') {
+      this.onMessage?.('A chave serve para lanternas traseiras e retrovisores. Use E para a prática de lataria e faróis.');
       return;
     }
-    this.pending = pick;
+    if (component.state === 'new') {
+      this.onMessage?.(`A troca de ${component.label.toLowerCase()} já foi concluída.`);
+      return;
+    }
+    this.pending = component;
     this.swinging = true;
     this.time = 0;
     this.impacted = false;
-  }
-
-  remainingHint(driving) {
-    const hints = [];
-    const dents = driving.car.dentCount();
-    if (dents) hints.push(`${dents} amassado${dents > 1 ? 's' : ''} para planchar (1)`);
-    const part = driving.car.components.find(component => component.state !== 'new');
-    if (part) hints.push(`peça ${part.label.toLowerCase()} (2)`);
-    return hints.join(' · ') || 'nada';
   }
 
   pickCar() {
@@ -234,7 +171,7 @@ export class CarRepairTool {
           break;
         }
       }
-      return { hit, component };
+      return { component };
     }
     return null;
   }
@@ -242,36 +179,16 @@ export class CarRepairTool {
   impact() {
     const driving = this.engine.driving;
     this.onHit?.();
-    const controls = this.engine.controls;
-    if (controls) {
-      controls.pitch = Math.max(-1.35, controls.pitch - 0.02);
-      controls.applyRotation();
-    }
     if (!driving || !this.pending) return;
-    if (this.tool === 'martelo') this.impactHammer(driving);
-    else this.impactWrench(driving);
-    if (driving.car.needsRepair) return;
-    this.setEquipped(false, true);
-    driving.repair();
-    this.onMessage?.('Serviço concluído: chapa planchada e peça substituída. O carro está liberado.');
-  }
-
-  impactHammer(driving) {
-    const result = driving.car.hammerAt(this.pending.hit.point);
-    if (!result) return;
-    if (!result.removed) {
-      this.onMessage?.(`Batida ${result.hits}/3 no amassado. Continue martelando das bordas para o centro.`);
-      return;
+    this.impactWrench(driving);
+    if (!driving.car.components.some(part => part.kind !== 'farol' && part.state !== 'new')) {
+      this.setEquipped(false, true);
     }
-    this.onMessage?.(
-      result.remaining === 0
-        ? 'Último amassado alisado. Agora troque a peça danificada com a chave catraca (2).'
-        : `Amassado alisado. Restam ${result.remaining} na lataria.`,
-    );
+    if (!driving.car.needsRepair) driving.repair();
   }
 
   impactWrench(driving) {
-    const component = this.pending.component;
+    const component = this.pending;
     if (!component) return;
     if (component.state === 'damaged') {
       const result = driving.car.loosenBolt(component);
@@ -298,48 +215,23 @@ export class CarRepairTool {
     this.enabled = enabled;
     if (this.engine.driving?.active && this.equipped) this.setEquipped(false, true);
     this.refreshModels();
-    if (!this.equipped || !enabled || !this.tool) {
+    if (!this.equipped || !enabled) {
       this.swinging = false;
       this.time = 0;
       return;
     }
-    const model = this.models[this.tool];
     this.sway += dt;
     let pitch = 0;
-    let lift = 0;
     let push = 0;
     let twist = 0;
     if (this.swinging) {
       this.time += dt;
-      const timing = SWING[this.tool];
-      const p = Math.min(1, this.time / timing.time);
-      if (this.tool === 'martelo') {
-        if (p < 0.42) {
-          const k = Math.sin(((p / 0.42) * Math.PI) / 2);
-          pitch = 1.1 * k;
-          lift = 0.1 * k;
-          push = 0.05 * k;
-        } else if (p < 0.58) {
-          const k = (p - 0.42) / 0.16;
-          const e = k * k;
-          pitch = 1.1 - 1.15 * e;
-          lift = 0.1 - 0.22 * e;
-          push = 0.05 - 0.18 * e;
-        } else {
-          const k = (p - 0.58) / 0.42;
-          const e = 1 - (1 - k) ** 3;
-          pitch = -0.05 * (1 - e);
-          lift = -0.12 * (1 - e);
-          push = -0.13 * (1 - e);
-        }
-        twist = Math.sin(p * Math.PI) * 0.3;
-      } else {
-        const k = Math.sin(p * Math.PI);
-        pitch = 0.16 * k;
-        push = 0.05 * k;
-        twist = 0.95 * k;
-      }
-      if (!this.impacted && p >= timing.impact) {
+      const p = Math.min(1, this.time / SWING_DURATION);
+      const k = Math.sin(p * Math.PI);
+      pitch = 0.16 * k;
+      push = 0.05 * k;
+      twist = 0.95 * k;
+      if (!this.impacted && p >= SWING_CONTACT) {
         this.impacted = true;
         this.impact();
       }
@@ -348,21 +240,18 @@ export class CarRepairTool {
         this.time = 0;
       }
     }
-    const base = BASE[this.tool];
-    model.position.set(
-      base.position.x,
-      base.position.y + lift + Math.sin(this.sway * 1.7) * 0.004,
-      base.position.z + push,
+    this.model.position.set(
+      BASE.position.x,
+      BASE.position.y + Math.sin(this.sway * 1.7) * 0.004,
+      BASE.position.z + push,
     );
-    model.rotation.set(base.rotation.x + pitch, base.rotation.y + twist, base.rotation.z);
+    this.model.rotation.set(BASE.rotation.x + pitch, BASE.rotation.y + twist, BASE.rotation.z);
   }
 
   dispose() {
     this.abort.abort();
     this.down = null;
-    for (const model of Object.values(this.models)) {
-      this.engine.camera.remove(model);
-      disposeObject3D(model);
-    }
+    this.engine.camera.remove(this.model);
+    disposeObject3D(this.model);
   }
 }

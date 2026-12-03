@@ -11,6 +11,8 @@ import { InspectionSession } from '../src/systems/InspectionSession.js';
 import { InspectionAssetLoader } from '../src/vehicles/InspectionAssetLoader.js';
 import { VehicleSelection, vehicleFromHits } from '../src/systems/VehicleSelection.js';
 import { disposeObject3D } from '../src/utils/DisposeUtils.js';
+import { DrivableCar } from '../src/objects/DrivableCar.js';
+import { DrivingSystem } from '../src/systems/DrivingSystem.js';
 
 function model() {
   const root = new THREE.Group();
@@ -54,6 +56,187 @@ function fixture(options) {
   });
   return { engine, root, panel, orbit, session, exits: () => exits };
 }
+
+test('inspeção do carro de testes abre na roda furada e restaura a cena ao sair', async () => {
+  const { engine, panel, session } = fixture();
+  const car = new DrivableCar();
+  engine.scene.add(car.group);
+  const canvas = new EventTarget();
+  canvas.style = {};
+  engine.renderer.domElement = canvas;
+  const commits = [];
+  panel.manualWheel = view => commits.push(view.phase);
+  const wheelId = 'rear-wheel-right';
+  car.showFlatTire(wheelId, true);
+  const replacement = {
+    wheelId,
+    label: 'Pneu traseiro direito',
+    restore: () => car.showFlatTire(wheelId, true),
+  };
+  try {
+    assert.equal(
+      await session.open({
+        name: 'Troca de pneu',
+        root: car.group,
+        vehicle: car.vehicle,
+        wheelReplacement: replacement,
+      }),
+      true,
+    );
+    assert.equal(session.manual.wheelId, wheelId);
+    assert.equal(session.manual.activity.phase, 'jack');
+    assert.deepEqual(commits, ['jack']);
+    session.close();
+    assert.equal(car.group.parent, engine.scene);
+    assert.equal(car.flattenedWheelId, wheelId);
+  } finally {
+    session.dispose();
+    disposeObject3D(engine.scene);
+  }
+});
+
+function repairFixture() {
+  const { engine, panel, orbit, session } = fixture();
+  engine.config = { eyeHeight: 1.65 };
+  engine.collision = new CollisionSystem();
+  engine.outdoor = { layout: { spawn: [8, 10], heading: 0.4 } };
+  const driving = new DrivingSystem(engine);
+  const { car } = driving;
+  const canvas = new EventTarget();
+  canvas.style = {};
+  canvas.getBoundingClientRect = () => ({ left: 10, top: 30, width: 1000, height: 650 });
+  engine.renderer.domElement = canvas;
+  orbit.update = () => {
+    session.camera.lookAt(orbit.target);
+    session.camera.updateMatrixWorld(true);
+  };
+  panel.part = (part, actions, feedback) => Object.assign(panel, { activePart: part, actions, feedback });
+  const descriptor = {
+    name: 'Carro de testes · reparos',
+    root: car.group,
+    bodyRepair: { car, complete: () => driving.repair() },
+  };
+  function click(object) {
+    const point = object.getWorldPosition(new THREE.Vector3()).project(session.camera);
+    const clientX = 10 + (point.x + 1) * 500;
+    const clientY = 30 + (1 - point.y) * 325;
+    assert.equal(session.parts.pick(clientX, clientY)?.object, object);
+    for (const type of ['pointerdown', 'pointerup']) {
+      canvas.dispatchEvent(
+        Object.assign(new globalThis.Event(type), {
+          button: 0,
+          isPrimary: true,
+          pointerId: 1,
+          clientX,
+          clientY,
+        }),
+      );
+    }
+  }
+  return { engine, panel, session, driving, car, descriptor, click };
+}
+
+test('repara amassados e troca um farol por cliques no carro 3D, liberando a condução', async () => {
+  const { engine, panel, session, driving, car, descriptor, click } = repairFixture();
+  const pose = car.group.position.clone();
+  const orientation = car.group.quaternion.clone();
+  car.addDent(car.dents.localToWorld(new THREE.Vector3(-0.1, 0.83, 0.86)), 0.7);
+  car.addDent(car.dents.localToWorld(new THREE.Vector3(0.12, 0.9, -0.86)), 0.7);
+  const [first, second] = car.dentPool;
+  const headlight = car.damagePart('front', 1);
+  driving.damage = 0.8;
+  driving.motion.maxSpeed = 55 / 3.6;
+  try {
+    assert.equal(await session.open(descriptor), true);
+    const scale = first.scale.clone();
+    click(first);
+    assert.ok(first.visible && first.scale.y < scale.y);
+    assert.match(panel.feedback, /marca diminuiu/);
+    assert.equal(second.userData.pressed, false);
+    click(first);
+    assert.equal(first.visible, false);
+    assert.equal(second.visible, true);
+    panel.onAction('focus-dent');
+    click(second);
+    click(second);
+    assert.equal(car.dentCount(), 0);
+    assert.equal(driving.needsRepair, true);
+
+    panel.onPractice('farol-0');
+    const { repair } = session;
+    const { connector, fasteners, removed, spare } = repair.rig;
+    const phase = () => repair.activity.step(headlight).id;
+    assert.equal(car.vehicle.headlights.get(1).visible, false);
+    assert.equal(car.vehicle.headlights.get(-1).visible, true);
+    click(headlight.broken[1]);
+    assert.equal(phase(), 'isolate');
+    panel.onAction('isolate');
+    click(connector);
+    click(fasteners[0]);
+    click(fasteners[1]);
+    assert.equal(phase(), 'remove');
+    click(headlight.broken[1]);
+    assert.equal(removed.visible, true);
+    session.update(1);
+    assert.ok(headlight.broken.every(mesh => !mesh.visible));
+    assert.equal(headlight.socket.visible, true);
+    click(spare.children[0]);
+    click(headlight.socket);
+    session.update(1);
+    assert.ok(headlight.fresh.every(mesh => mesh.visible));
+    assert.equal(headlight.state, 'damaged', 'a montagem ainda precisa ser fixada, ligada e testada');
+    panel.onPractice('lataria');
+    assert.equal(headlight.fresh[0].visible, true);
+    panel.onPractice('farol-0');
+    assert.equal(phase(), 'tighten');
+    click(repair.rig.fasteners[0]);
+    click(repair.rig.fasteners[1]);
+    click(repair.rig.connector);
+    assert.equal(phase(), 'test');
+    const lens = headlight.fresh[0];
+    const normalIntensity = lens.material.emissiveIntensity;
+    panel.onAction('test');
+    assert.ok(lens.material.emissiveIntensity > normalIntensity);
+    assert.equal(headlight.state, 'new');
+    assert.equal(driving.needsRepair, false);
+    assert.equal(driving.motion.maxSpeed, driving.baseMaxSpeed);
+
+    session.close();
+    assert.equal(car.group.parent, engine.scene);
+    assert.ok(car.group.position.equals(pose));
+    assert.ok(car.group.quaternion.equals(orientation));
+    assert.equal(lens.material.emissiveIntensity, normalIntensity);
+    assert.equal(lens.visible, true);
+  } finally {
+    session.dispose();
+    disposeObject3D(engine.scene);
+  }
+});
+
+test('ao sair antes de testar o farol, a inspeção restaura a peça danificada e limpa a bancada', async () => {
+  const { engine, panel, session, car, descriptor, click } = repairFixture();
+  const lamp = car.damagePart('front', -1);
+  try {
+    await session.open(descriptor);
+    panel.onAction('isolate');
+    const { root, connector, fasteners } = session.repair.rig;
+    click(connector);
+    click(fasteners[1]);
+    click(fasteners[0]);
+    click(lamp.broken[1]);
+    assert.ok(session.repair.animation);
+    session.close();
+    assert.equal(root.parent, null);
+    assert.equal(lamp.state, 'damaged');
+    assert.ok(lamp.broken.every(mesh => mesh.visible));
+    assert.ok(lamp.fresh.every(mesh => !mesh.visible));
+    await session.open(descriptor);
+    assert.equal(session.repair.activity.step(lamp).id, 'isolate');
+  } finally {
+    session.dispose();
+    disposeObject3D(engine.scene);
+  }
+});
 
 test('catálogo inclui carro didático, todos os elevadores, cobertos e frota opcional sem duplicar malhas', () => {
   const config = JSON.parse(readFileSync(new URL('../public/data/workshop.json', import.meta.url)));

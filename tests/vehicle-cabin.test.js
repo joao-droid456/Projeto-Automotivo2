@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { createVehicleCabin } from '../src/objects/VehicleCabin.js';
 import { createVehicleInterior } from '../src/objects/VehicleInterior.js';
 import { Vehicle } from '../src/objects/Vehicle.js';
+import { DrivableCar } from '../src/objects/DrivableCar.js';
 import { InspectionSession } from '../src/systems/InspectionSession.js';
 import { batchStaticWorld } from '../src/world/StaticBatching.js';
 import { partFromHit } from '../src/vehicles/VehicleParts.js';
@@ -55,6 +56,54 @@ test('interior tem peças identificadas em um único desenho e dimensões dentro
   assert.ok(bounds.min.z > -0.715 && bounds.max.z < 0.715);
   assert.ok(mesh.geometry.attributes.color);
   disposeObject3D(interior);
+});
+
+test('o hatch mantém encaixes, envelopes dos pneus e os conjuntos visuais reparáveis', () => {
+  const car = new DrivableCar();
+  const carGeometry = car.vehicle.group;
+  let triangles = 0;
+  carGeometry.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    triangles +=
+      ((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3) *
+      (mesh.isInstancedMesh ? mesh.count : 1);
+  });
+  assert.ok(triangles <= 11344, `malha da pista com ${triangles} triângulos`);
+  for (const [id, station] of car.vehicle.wheelStations) {
+    const { wheel, bolts } = station;
+    assert.deepEqual(wheel.position.toArray(), [
+      id.startsWith('front') ? -1.24 : 1.21,
+      0.4,
+      id.endsWith('left') ? 0.84 : -0.84,
+    ]);
+    const tire = wheel.children.find(mesh => mesh.userData.inspectionPart === 'tire');
+    tire.geometry.computeBoundingBox();
+    assert.ok(Math.abs(tire.geometry.boundingBox.max.y - 0.395) < 1e-6);
+    assert.equal(bolts.length, 4);
+  }
+  for (const [kind, zone] of [
+    ['farol', 'front'],
+    ['lanterna', 'rear'],
+    ['retrovisor', 'side'],
+  ]) {
+    for (const side of [-1, 1]) {
+      const part = car.damagePart(zone, side);
+      const original = car.vehicle.trimStations[kind].get(side);
+      assert.equal(part.original, original);
+      assert.equal(original.visible, false);
+      assert.ok(part.group.position.equals(original.position));
+      assert.deepEqual(
+        part.fresh[0].geometry.attributes.position.array,
+        original.children[1].geometry.attributes.position.array,
+      );
+      assert.notEqual(part.fresh[0].material, original.children[1].material);
+    }
+  }
+  car.resetDamage();
+  for (const stations of Object.values(car.vehicle.trimStations)) {
+    assert.ok([...stations.values()].every(group => group.visible));
+  }
+  disposeObject3D(car.group);
 });
 
 for (const displayOnly of [false, true]) {

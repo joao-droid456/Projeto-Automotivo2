@@ -176,15 +176,25 @@ test('veículo procedural identifica peças reais e conserva cárter, suspensão
 test('compartimento do motor fica abaixo do capô fechado', () => {
   const vehicle = new Vehicle([0, 0, 0]);
   vehicle.group.updateMatrixWorld(true);
-  const hood = new THREE.Box3().setFromObject(vehicle.hood);
+  const ray = new THREE.Raycaster();
+  const down = new THREE.Vector3(0, -1, 0);
   for (const [label, object] of [
     ['motor', vehicle.engine],
     ['filtro de ar', vehicle.airbox],
     ['bateria', vehicle.battery],
     ['lavador', vehicle.washer],
   ]) {
-    const box = new THREE.Box3().setFromObject(object);
-    assert.ok(box.max.y < hood.min.y, `${label} atravessa o capô fechado`);
+    const vertex = new THREE.Vector3();
+    object.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      const position = mesh.geometry.attributes.position;
+      for (let i = 0; i < position.count; i++) {
+        vertex.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+        ray.set(new THREE.Vector3(vertex.x, 2, vertex.z), down);
+        const panel = ray.intersectObject(vehicle.hood)[0];
+        assert.ok(panel && vertex.y < panel.point.y, `${label} atravessa o capô fechado`);
+      }
+    });
   }
   disposeObject3D(vehicle.group);
 });

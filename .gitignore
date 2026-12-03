@@ -7,3 +7,13 @@ public/decoders/
 .browser-oil/
 .npm-cache/
 .browser-refactor/
+.env
+.env.*
+!.env.example
+.npmrc
+*.local
+*.local.*
+*.pem
+*.key
+*.p12
+*.pfx

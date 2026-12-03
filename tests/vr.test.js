@@ -247,6 +247,13 @@ function createRendererDouble() {
 
 test('renderização estéreo usa duas câmeras e viewports independentes e restaura o estado', () => {
   const renderer = createRendererDouble();
+  renderer.shadowMap = { enabled: true, autoUpdate: true };
+  const shadowUpdates = [];
+  const render = renderer.render.bind(renderer);
+  renderer.render = (...args) => {
+    shadowUpdates.push(renderer.shadowMap.autoUpdate);
+    render(...args);
+  };
   const camera = new PerspectiveCamera(65, 1200 / 800, 0.08, 100);
   camera.position.set(0, 1.65, 0);
   camera.updateMatrixWorld(true);
@@ -265,6 +272,8 @@ test('renderização estéreo usa duas câmeras e viewports independentes e rest
   ]);
   assert.equal(renderer.autoClear, true);
   assert.equal(renderer.scissorTest, false);
+  assert.deepEqual(shadowUpdates, [true, false]);
+  assert.equal(renderer.shadowMap.autoUpdate, true);
 });
 
 test('renderização estéreo ajusta a separação dos olhos sem alterar a câmera principal', () => {
@@ -358,6 +367,12 @@ test('entrada VR move por teclado e dispara interação, recentralização e sa�
   target.dispatch('keydown', { code: 'KeyD', target: { tagName: 'BODY' }, preventDefault() {} });
   input.update();
   assert.equal(input.move.x, 1);
+  for (const code of ['ShiftLeft', 'ShiftRight', 'Space']) {
+    target.dispatch('keydown', { code, target: { tagName: 'BODY' }, preventDefault() {} });
+    assert.equal(input.keys.has(code), true);
+    target.dispatch('keyup', { code });
+    assert.equal(input.keys.has(code), false);
+  }
   target.dispatch('keyup', { code: 'KeyW' });
   target.dispatch('keyup', { code: 'KeyD' });
   input.update();
@@ -500,6 +515,10 @@ test('VRManager usa tela inteira e sensores no modo celular', async () => {
   assert.equal(renderer.pixelRatio, 1.25);
   manager.setPhoneSharing(true);
   assert.equal(renderer.pixelRatio, 1.5);
+  manager.setBasePixelRatio(0.75);
+  assert.equal(renderer.pixelRatio, 0.75);
+  manager.setBasePixelRatio(1.5);
+  assert.equal(renderer.pixelRatio, 1.5);
   manager.setPhoneSharing(false);
   assert.equal(renderer.pixelRatio, 1.25);
   const before = camera.quaternion.clone();
@@ -515,6 +534,7 @@ test('VRManager usa tela inteira e sensores no modo celular', async () => {
     false,
   );
   await manager.exit();
+  assert.equal(renderer.pixelRatio, 1.5);
   manager.dispose();
 });
 

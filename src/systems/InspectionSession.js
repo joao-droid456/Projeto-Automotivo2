@@ -6,6 +6,7 @@ import { disposeObject3D } from '../utils/DisposeUtils.js';
 import { InspectionPartSelection } from './InspectionPartSelection.js';
 import { InspectionWorkbench } from './InspectionWorkbench.js';
 import { ManualWheelSession } from './ManualWheelSession.js';
+import { CarRepairSession } from './CarRepairSession.js';
 import { VEHICLE_PARTS, inheritedPartId } from '../vehicles/VehicleParts.js';
 
 const QUICK_PRACTICES = [
@@ -83,11 +84,19 @@ export class InspectionSession {
       this.panel.observeResize?.(() => this.engine.resize?.());
       frameInspectionModel(this.container, this.camera, this.orbit);
       this.bindParts();
-      this.panel.status(
-        vehicle.inspectionModel
-          ? 'Carregando versão detalhada…'
-          : 'Passe o mouse nas peças e clique para ver as ações.',
-      );
+      if (vehicle.wheelReplacement) {
+        const { wheelId, label } = vehicle.wheelReplacement;
+        this.selectedPart = { id: wheelId, name: label };
+        this.partAction('start-wheel');
+        if (!this.manual?.active) throw new Error('Não foi possível preparar a troca do pneu.');
+      }
+      if (!this.repair) {
+        this.panel.status(
+          vehicle.inspectionModel
+            ? 'Carregando versão detalhada…'
+            : 'Passe o mouse nas peças e clique para ver as ações.',
+        );
+      }
       if (vehicle.inspectionModel) await this.loadDetails(vehicle.inspectionModel, generation);
       return this.active && generation === this.generation;
     } catch (error) {
@@ -130,6 +139,13 @@ export class InspectionSession {
 
   bindParts() {
     this.interiorRoot = null;
+    if (this.vehicleDescriptor.bodyRepair) {
+      this.panel.interiorView?.(false);
+      this.repair = new CarRepairSession(this, this.vehicleDescriptor.bodyRepair);
+      this.parts = new InspectionPartSelection(this, this.borrowed.root, true);
+      this.repair.open();
+      return;
+    }
     (this.ownedModel || this.borrowed.root).traverse(object => {
       if (object.userData.vehicleInterior) this.interiorRoot = object;
     });
@@ -149,6 +165,7 @@ export class InspectionSession {
   }
 
   startPractice(job) {
+    if (this.repair) return this.repair.selectJob(job);
     if (!this.active || !this.workbench?.vehicle) return;
     const entry = QUICK_PRACTICES.find(item => item.id === job);
     if (!entry) return;
@@ -171,6 +188,7 @@ export class InspectionSession {
   }
 
   selectPart(part) {
+    if (this.repair) return this.repair.selectPart(part);
     if (this.manual?.active) return;
     if ((this.selectedPart?.actionId || this.selectedPart?.id) !== (part.actionId || part.id))
       this.workbench.restore();
@@ -181,10 +199,7 @@ export class InspectionSession {
   renderPart(message) {
     const part = this.selectedPart;
     if (!part) return;
-    this.panel.practices?.(
-      this.practiceOptions(),
-      this.manual?.active ? 'wheel' : this.workbench?.job,
-    );
+    this.panel.practices?.(this.practiceOptions(), this.manual?.active ? 'wheel' : this.workbench?.job);
     if (this.manual?.active) {
       this.panel.part?.(
         {
@@ -192,7 +207,9 @@ export class InspectionSession {
           description:
             'Selecione a ferramenta e trabalhe diretamente nas peças desta roda. Cada roda tem seus próprios fixadores e resultado.',
         },
-        [{ id: 'stop-manual-wheel', label: 'Encerrar prática e restaurar peças' }],
+        this.manual.replacement
+          ? []
+          : [{ id: 'stop-manual-wheel', label: 'Encerrar prática e restaurar peças' }],
         this.manual.activity.instruction,
       );
       this.panel.manualWheel?.(this.manual.view);
@@ -205,9 +222,16 @@ export class InspectionSession {
       actions.push({ id: 'stop-practice', label: 'Encerrar prática e restaurar peças' });
     } else {
       if (
-        ['hood', 'engine', 'filter', 'battery', 'washer', 'washer-cap', 'ignition-coil', 'spark-plug'].includes(
-          part.id,
-        ) &&
+        [
+          'hood',
+          'engine',
+          'filter',
+          'battery',
+          'washer',
+          'washer-cap',
+          'ignition-coil',
+          'spark-plug',
+        ].includes(part.id) &&
         vehicle?.hood
       )
         actions.push({ id: 'hood', label: vehicle.hoodOpen ? 'Fechar capô' : 'Abrir capô' });
@@ -274,6 +298,7 @@ export class InspectionSession {
   }
 
   partAction(id) {
+    if (this.repair) return this.repair.panelAction(id);
     if (!this.active || !this.selectedPart) return;
     if (id === 'stop-manual-wheel') {
       this.manual?.dispose();
@@ -292,6 +317,7 @@ export class InspectionSession {
           progress: this.progress,
           activityId: `${this.assemblyDefinition?.id || 'montagem-roda'}:${wheelId}`,
           wheelId,
+          replacement: this.vehicleDescriptor.wheelReplacement,
           onChange: () => this.renderPart(),
         });
         // Keep the active mechanical graph stable if the optional detail fetch is still pending.
@@ -316,8 +342,7 @@ export class InspectionSession {
     if (id === 'focus') {
       const target = this.focusTarget();
       const offset =
-        this.focusDirection(this.selectedPart, target) ||
-        this.camera.position.clone().sub(this.orbit.target);
+        this.focusDirection(this.selectedPart, target) || this.camera.position.clone().sub(this.orbit.target);
       if (offset.lengthSq() < 1e-6) offset.set(1, 0.5, 1);
       offset.setLength(Math.max(1.4, this.orbit.minDistance * 2));
       this.orbit.target.copy(target);
@@ -408,6 +433,7 @@ export class InspectionSession {
     }
     this.orbit?.update();
     this.manual?.update(dt);
+    this.repair?.update(dt);
     this.parts?.update();
   }
 
@@ -423,6 +449,8 @@ export class InspectionSession {
     this.manual = null;
     this.parts?.dispose();
     this.parts = null;
+    this.repair?.dispose();
+    this.repair = null;
     this.workbench?.restore();
     this.workbench = null;
     this.engine.clearActiveView(this);

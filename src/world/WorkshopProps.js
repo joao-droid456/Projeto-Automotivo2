@@ -87,7 +87,7 @@ export function buildWorkshopProps(root, kit, m, collision, config, coveredVehic
     const car = new Vehicle([x, 0, z], { color, displayOnly: true, serviceable: true });
     // Consolidate within the car: batches then travel with the lift instead
     // of becoming hundreds of separate draws or being baked into the room.
-    batchStaticWorld(car.group, 0);
+    batchStaticWorld(car.group, 0, 2);
     car.group.rotation.y = Math.PI / 2; root.add(car.group);
     moving.attach(car.group);
     moving.traverse(o => { o.userData.static = false; });

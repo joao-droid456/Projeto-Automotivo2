@@ -26,6 +26,8 @@ export class StereoRenderer {
     const halfWidth = width / 2;
     const autoClear = this.renderer.autoClear;
     const scissorTest = this.renderer.getScissorTest();
+    const shadowMap = this.renderer.shadowMap;
+    const updateShadows = shadowMap?.autoUpdate;
     this.renderer.getViewport(this.viewport);
     this.renderer.getScissor(this.scissor);
     try {
@@ -35,6 +37,8 @@ export class StereoRenderer {
       this.renderer.setScissor(0, 0, halfWidth, height);
       this.renderer.setViewport(0, 0, halfWidth, height);
       this.renderer.render(scene, this.stereo.cameraL);
+      // As duas câmeras usam os mesmos mapas de sombra da cena.
+      if (shadowMap?.enabled) shadowMap.autoUpdate = false;
       this.renderer.setScissor(halfWidth, 0, halfWidth, height);
       this.renderer.setViewport(halfWidth, 0, halfWidth, height);
       this.renderer.render(scene, this.stereo.cameraR);
@@ -43,6 +47,7 @@ export class StereoRenderer {
       this.renderer.setScissor(this.scissor.x, this.scissor.y, this.scissor.z, this.scissor.w);
       this.renderer.setScissorTest(scissorTest);
       this.renderer.autoClear = autoClear;
+      if (shadowMap?.enabled) shadowMap.autoUpdate = updateShadows;
     }
   }
 }

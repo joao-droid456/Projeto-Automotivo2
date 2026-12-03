@@ -114,7 +114,7 @@ function treeGeometry() {
   return mergeGeometries([trunk, crownA, crownB, crownC], false);
 }
 
-function addInstanced(root, geometry, material, transforms, { colors = null, name = '', cell = 0 } = {}) {
+function addInstanced(root, geometry, material, transforms, { colors = null, name = '', cell = 0, shadows = false } = {}) {
   if (!transforms.length) return null;
   // Distribuições amplas são partidas em células espaciais: cada InstancedMesh
   // recebe uma esfera envolvente própria e o frustum culling descarta de uma vez
@@ -139,7 +139,7 @@ function addInstanced(root, geometry, material, transforms, { colors = null, nam
       if (value) mesh.setColorAt(i, color.set(value));
     });
     mesh.computeBoundingSphere();
-    mesh.castShadow = mesh.receiveShadow = false;
+    mesh.castShadow = mesh.receiveShadow = shadows;
     mesh.userData.static = false;
     root.add(mesh);
     first ??= mesh;
@@ -154,12 +154,14 @@ export function createOutdoorArea(scene, collision, config) {
   const driveZ = gate.z + 10.16, padZ = gate.z + 25.66;
   const root = new THREE.Group(); root.name = 'pátio externo — pista e área verde'; scene.add(root);
   const backdrop = new THREE.Group(); backdrop.name = 'horizonte externo'; scene.add(backdrop);
+  const horizon = new THREE.Group(); backdrop.add(horizon);
   const random = seeded(20261125);
 
   const grass = groundTexture(); grass.repeat.set(70, 70);
   const outerGround = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), new THREE.MeshStandardMaterial({ map: grass, color: '#d7ddc9', roughness: 1 }));
   outerGround.rotation.x = -Math.PI / 2;
   outerGround.position.set(0, -0.045, TRACK.centerZ - 22);
+  outerGround.receiveShadow = true;
   backdrop.add(outerGround);
 
   const trackMap = asphaltTexture(); trackMap.repeat.set(0.085, 0.085);
@@ -174,15 +176,17 @@ export function createOutdoorArea(scene, collision, config) {
   trackGeometry.rotateX(-Math.PI / 2);
   const track = new THREE.Mesh(trackGeometry, trackMaterial);
   track.name = 'pista asfáltica'; track.position.set(0, 0.03, TRACK.centerZ);
-  track.receiveShadow = false;
+  track.receiveShadow = true;
   root.add(track);
 
   // Acesso entre o portão e o paddock.
   const drive = new THREE.Mesh(new THREE.PlaneGeometry(10, 20), roadMaterial);
   drive.rotation.x = -Math.PI / 2; drive.position.set(gate.x, 0.045, driveZ);
+  drive.receiveShadow = true;
   root.add(drive);
   const pad = new THREE.Mesh(new THREE.PlaneGeometry(13, 13), roadMaterial);
   pad.rotation.x = -Math.PI / 2; pad.position.set(gate.x, 0.047, padZ);
+  pad.receiveShadow = true;
   root.add(pad);
 
   const paintMaterial = new THREE.MeshStandardMaterial({ color: '#e7e3d6', roughness: 0.8 });
@@ -276,7 +280,7 @@ export function createOutdoorArea(scene, collision, config) {
     trees.push({ x, z, s, sy: s * (0.9 + random() * 0.35), rotation: random() * Math.PI * 2 });
     collision.addBox(x, z, 1.0, 1.0, 'árvore do pátio');
   }
-  addInstanced(root, treeGeometry(), treeMaterial, trees, { name: 'árvores do pátio', cell: 45 });
+  addInstanced(root, treeGeometry(), treeMaterial, trees, { name: 'árvores do pátio', cell: 45, shadows: true });
 
   const bushes = [];
   const bushGeometry = new THREE.IcosahedronGeometry(0.72, 0).scale(1, 0.72, 1);
@@ -293,7 +297,7 @@ export function createOutdoorArea(scene, collision, config) {
     if (bushes.some(b => Math.hypot(b.x - x, b.z - z) < 2.6)) continue;
     bushes.push({ x, z, s: 0.6 + random() * 1.1, sy: 0.5 + random() * 0.9, rotation: random() * Math.PI });
   }
-  addInstanced(root, bushGeometry, bushMaterial, bushes, { colors: ['#5c8444', '#6b9350', '#4e7539'], name: 'arbustos', cell: 45 });
+  addInstanced(root, bushGeometry, bushMaterial, bushes, { colors: ['#5c8444', '#6b9350', '#4e7539'], name: 'arbustos', cell: 45, shadows: true });
 
   const rocks = [];
   for (let attempt = 0; attempt < 600 && rocks.length < 26; attempt++) {
@@ -355,21 +359,26 @@ export function createOutdoorArea(scene, collision, config) {
     if (distantTrees.some(t => Math.hypot(t.x - x, t.z - z) < 12)) continue;
     distantTrees.push({ x, z, s: 2.2 + random() * 1.8, y: -0.04, rotation: random() * Math.PI });
   }
-  addInstanced(backdrop, treeGeometry(), distantMaterial, distantTrees, { name: 'linha de árvores distante' });
+  addInstanced(horizon, treeGeometry(), distantMaterial, distantTrees, { name: 'linha de árvores distante', cell: 45 });
   for (let i = 0; i < 7; i++) {
     const angle = (i / 7) * Math.PI * 2 + 0.3;
     distant.push({ x: Math.cos(angle) * 215, z: TRACK.centerZ - 2 + Math.sin(angle) * 215, sx: 70 + (i % 3) * 20, sy: 18 + (i % 4) * 7, sz: 70 + (i % 2) * 25, rotation: angle });
   }
-  addInstanced(backdrop, new THREE.ConeGeometry(1, 1, 7), new THREE.MeshStandardMaterial({ color: '#78906b', flatShading: true, roughness: 1 }), distant, { name: 'colinas distantes' });
+  addInstanced(horizon, new THREE.ConeGeometry(1, 1, 7), new THREE.MeshStandardMaterial({ color: '#78906b', flatShading: true, roughness: 1 }), distant, { name: 'colinas distantes' });
 
   const hemi = new THREE.HemisphereLight('#e3f2ff', '#7e8c60', 1.15);
   const sun = new THREE.DirectionalLight('#fff3dc', 2.4);
   sun.position.set(58, 92, 18); sun.target.position.set(0, 0, TRACK.centerZ - 2); sun.castShadow = false;
+  Object.assign(sun.shadow.camera, { left: -105, right: 105, top: 105, bottom: -105, near: 0.5, far: 280 });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 0.06;
+  sun.shadow.bias = -0.0001;
   root.add(hemi, sun, sun.target);
 
   return {
     root,
     backdrop,
+    horizon,
     lights: { hemi, sun },
     stacks: tireStacks,
     update: dt => {

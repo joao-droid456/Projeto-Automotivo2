@@ -63,9 +63,11 @@ export function createWorkshop(scene, collision, config) {
   const gate = config.reconstruction.gate;
   sign('SAÍDA · PÁTIO DE TESTES', [gate.x, gate.height + 0.55, gate.z - 0.13], 2.1, Math.PI, shell);
   sign('PÁTIO DE TESTES · PISTA', [gate.x, gate.height + 0.55, gate.z + 0.13], 2.1, 0, shell);
-  // O vidro e a faixa translúcida deixam a luz atravessar em vez de projetar uma laje preta.
-  root.traverse(o => { if (o.material === materials.window || o.material === materials.skylight || o.material === materials.interiorGlass) o.castShadow = false; });
   shellKit.flush(); propsKit.flush();
+  // A luz principal representa a iluminação difusa do galpão. A casca recebe as sombras dos
+  // objetos, mas não pode bloquear essa luz e escurecer toda a bancada.
+  shell.traverse(object => { if (object.isMesh) object.castShadow = false; });
+  interior.traverse(object => { if (object.material === materials.interiorGlass) object.castShadow = false; });
   const savedDrawCalls = batchStaticWorld(shell) + batchStaticWorld(interior);
   return {
     root, shell, interior, exterior, materials, lights, vehicle, lifts, coveredVehicles, savedDrawCalls,

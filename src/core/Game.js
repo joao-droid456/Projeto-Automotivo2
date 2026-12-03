@@ -1,4 +1,3 @@
-
 import { Engine } from './Engine.js';
 import { InteractionSystem } from '../systems/InteractionSystem.js';
 import { ProgressSystem } from '../systems/ProgressSystem.js';
@@ -17,11 +16,12 @@ import { BenchEngine } from '../objects/BenchEngine.js';
 import { BenchEngineSession } from '../systems/BenchEngineSession.js';
 import { openPhoneLink } from '../vr/PhoneLink.js';
 import { CarRepairTool } from '../systems/CarRepairTool.js';
+import { GRAPHICS_PRESETS, graphicsPreset } from '../graphics/QualityPresets.js';
 import '../ui/oil-change.css';
 import '../ui/inspection.css';
 import '../ui/driving.css';
 
-const FOOT_HINT = 'W A S D · mover   Mouse · olhar   E · interagir   1 · chave de roda   ESC · pausar';
+const FOOT_HINT = 'W A S D · mover   Mouse · olhar   E · interagir   ESC · pausar';
 const DRIVE_HINT = 'W/S · acelerar   A/D · virar   ESPAÇO · freio de mão   E · sair do carro';
 
 export function createGame(root) {
@@ -144,9 +144,7 @@ export function createGame(root) {
     ui.updateProgress(progress);
 
     if (!progress.available) {
-      ui.toast(
-        'Armazenamento local indisponível. O progresso será mantido apenas nesta sessão.',
-      );
+      ui.toast('Armazenamento local indisponível. O progresso será mantido apenas nesta sessão.');
     }
 
     updateObjective();
@@ -155,9 +153,7 @@ export function createGame(root) {
   function updateObjective() {
     const objective = ui.$('objective');
 
-    ui.$('mode-label').textContent = engine?.driving?.active
-      ? 'PISTA DE TESTES'
-      : modeNames[mode];
+    ui.$('mode-label').textContent = engine?.driving?.active ? 'PISTA DE TESTES' : modeNames[mode];
 
     objective.classList.toggle('hidden', mode === 'free');
 
@@ -319,17 +315,26 @@ export function createGame(root) {
     state = 'settings';
 
     const s = progress.data.settings;
+    const qualityOptions = Object.values(GRAPHICS_PRESETS)
+      .map(({ id, label }) => `<option value="${id}">${label}</option>`)
+      .join('');
 
     ui.modal(
       'Sua experiência',
-      `<div class="setting-row"><label for="quality">Qualidade gráfica<small>Resolução de renderização e reflexos</small></label><select id="quality"><option value="low">Baixa · desempenho</option><option value="medium">Média · equilibrada</option><option value="high">Alta · mais detalhes</option></select></div><div class="setting-row"><label for="sensitivity">Sensibilidade do olhar</label><input id="sensitivity" type="range" min="0.4" max="2" step="0.1" value="${s.sensitivity}"></div><div class="setting-row"><label for="audio">Feedback sonoro<small>Discreto e opcional</small></label><input id="audio" type="checkbox" ${s.audio ? 'checked' : ''}></div><div class="button-stack"><button id="save-settings" class="primary">Aplicar configurações</button><button id="reset-progress">Reiniciar progresso educativo</button><button id="settings-close">Voltar</button></div><p class="muted">O progresso é local a este navegador. Nenhum dado de aluno é solicitado.</p>`,
+      `<div class="setting-row"><div><label for="quality">Qualidade gráfica</label><small id="quality-description"></small></div><select id="quality" aria-describedby="quality-description">${qualityOptions}</select></div><div class="setting-row"><label for="sensitivity">Sensibilidade do olhar</label><input id="sensitivity" type="range" min="0.4" max="2" step="0.1" value="${s.sensitivity}"></div><div class="setting-row"><label for="audio">Feedback sonoro<small>Discreto e opcional</small></label><input id="audio" type="checkbox" ${s.audio ? 'checked' : ''}></div><div class="button-stack"><button id="save-settings" class="primary">Aplicar configurações</button><button id="reset-progress">Reiniciar progresso educativo</button><button id="settings-close">Voltar</button></div><p class="muted">O progresso é local a este navegador. Nenhum dado de aluno é solicitado.</p>`,
     );
 
-    ui.$('quality').value = s.quality;
+    const quality = ui.$('quality');
+    quality.value = s.quality;
+    const refreshQualityDescription = () => {
+      ui.$('quality-description').textContent = graphicsPreset(quality.value).description;
+    };
+    quality.onchange = refreshQualityDescription;
+    refreshQualityDescription();
 
     ui.bind('save-settings', () => {
       progress.settings({
-        quality: ui.$('quality').value,
+        quality: quality.value,
         sensitivity: Number(ui.$('sensitivity').value),
         audio: ui.$('audio').checked,
       });
@@ -402,9 +407,7 @@ export function createGame(root) {
 
     if (state !== 'playing') return;
 
-    const vehicle = collectInspectableVehicles(engine).find(
-      item => item.id === 'veiculo-pratica',
-    );
+    const vehicle = collectInspectableVehicles(engine).find(item => item.id === 'veiculo-pratica');
 
     if (vehicle) chooseVehicle(vehicle);
   }
@@ -444,48 +447,31 @@ export function createGame(root) {
   }
 
   function leaveCar() {
-    if (!engine?.driving?.exit()) return;
+    if (!engine?.driving?.exit()) {
+      ui.toast('Sem espaço livre para sair do carro por aqui.');
+      return;
+    }
 
     ui.$('mode-label').textContent = modeNames[mode];
     updateObjective();
     setHint(FOOT_HINT);
   }
 
-  function showRepairBriefing() {
-    const status = engine.driving?.repairStatus?.();
-
-    if (!status) return;
-
-    setState('paused');
-
-    const pending = status.parts.filter(part => part.state !== 'new');
-
-    const partsLine = pending.length
-      ? pending
-          .map(
-            part =>
-              `<li><strong>${part.label}</strong> — ${part.state === 'damaged' ? 'solte os 3 parafusos e remova a peça quebrada' : 'instale a peça nova e aperte os 3 parafusos em cruz'}</li>`,
-          )
-          .join('')
-      : '<li><strong>Peças</strong> — em ordem</li>';
-
-    const dentsLine = status.dents
-      ? `${status.dents} amassado${status.dents > 1 ? 's' : ''} na lataria`
-      : 'lataria já planchada';
-
-    ui.modal(
-      'Diagnóstico do carro',
-      `<p>Serviço de funilaria em três etapas: o carro só volta à pista depois de diagnosticar, planchar a chapa e substituir a peça danificada.</p><ol class="repair-steps"><li><strong>Diagnosticar</strong> — ${dentsLine}; peças pendentes:<ul>${partsLine}</ul></li><li><strong>Planchar · martelo de plancha (1)</strong> — mire cada amassado cinza e clique 3 vezes, das bordas para o centro, aliviando a tensão da chapa.</li><li><strong>Substituir · chave catraca (2)</strong> — solte os 3 parafusos em cruz, remova a peça quebrada, encaixe a peça nova e aperte os 3 parafusos em cruz.</li></ol><p class="note">Por que trocar a peça? Farol, lanterna ou retrovisor trincado perde vedação e fixação — na oficina ele é substituído, nunca remendado.</p><div class="button-stack"><button id="pick-hammer" class="primary">Pegar martelo de plancha (1)</button><button id="pick-wrench">Pegar chave catraca (2)</button><button id="repair-close">Só fechar o diagnóstico</button></div>`,
-    );
-
-    const pickTool = tool => () => {
-      resume();
-      repairTool?.equip(tool);
-    };
-
-    ui.bind('pick-hammer', pickTool('martelo'));
-    ui.bind('pick-wrench', pickTool('chave'));
-    ui.bind('repair-close', resume);
+  function openCarRepair() {
+    const driving = engine.driving;
+    repairTool.setEquipped(false, true);
+    return chooseVehicle({
+      name: 'Carro de testes · reparos',
+      root: driving.car.group,
+      bodyRepair: {
+        car: driving.car,
+        complete: () => driving.repair(),
+        equipWrench: () => {
+          inspection.close();
+          repairTool.equip();
+        },
+      },
+    });
   }
 
   async function openEquipment() {
@@ -495,14 +481,25 @@ export function createGame(root) {
       leaveCar();
       return;
     }
+    if (engine.driving?.flatWheelId && engine.driving.isNearby()) {
+      const exiting = exitVRForUI();
+      if (exiting) {
+        await exiting;
+        if (state !== 'playing') return;
+        engine.driving.placePlayerNearCar();
+      }
+      const vehicle = engine.driving.punctureInspection();
+      if (vehicle) await chooseVehicle(vehicle);
+      return;
+    }
 
-    if (!interaction.current && engine.driving?.isNearby()) {
+    if (engine.driving?.isNearby() && (!interaction.current || engine.driving.needsRepair)) {
       if (engine.driving.needsRepair) {
         await exitVRForUI();
 
         if (state !== 'playing') return;
 
-        showRepairBriefing();
+        await openCarRepair();
         return;
       }
 
@@ -589,12 +586,7 @@ export function createGame(root) {
 
       if (disposed) return;
 
-      engine = new Engine(
-        ui.$('viewport'),
-        config,
-        progress.data.settings,
-        pause,
-      );
+      engine = new Engine(ui.$('viewport'), config, progress.data.settings, pause);
 
       engine.onVRError = message => ui.toast(message);
 
@@ -615,14 +607,16 @@ export function createGame(root) {
       repairTool.onMessage = message => ui.toast(message);
       repairTool.onHit = () => audio.play();
 
-      engine.driving.onCrash = (damage, kmh) => {
+      engine.driving.onCrash = (_, kmh) => {
         audio.play();
+        if (engine.driving.flatWheelLabel) {
+          ui.toast(
+            `${engine.driving.flatWheelLabel} furado na batida a ${kmh} km/h. Use E para sair e iniciar a troca com o macaco.`,
+          );
+          return;
+        }
 
-        ui.toast(
-          damage >= 0.85
-            ? `Batida a ${kmh} km/h! Pare, saia do carro (E) e abra o diagnóstico: planche os amassados (1) e troque a peça quebrada (2).`
-            : `Batida a ${kmh} km/h. Pare, saia do carro (E) e conserte: martelo de plancha (1) nos amassados e chave catraca (2) na peça danificada.`,
-        );
+        ui.toast(`Batida a ${kmh} km/h. Pare, saia do carro (E) e interaja novamente para abrir os reparos.`);
       };
 
       engine.driving.onRepair = () => {
@@ -678,9 +672,7 @@ export function createGame(root) {
       for (const mechanism of engine.world.gateMechanisms) {
         engine.registry.attach(
           mechanism,
-          mechanism.side === 'outside'
-            ? engine.world.shell
-            : engine.world.interior,
+          mechanism.side === 'outside' ? engine.world.shell : engine.world.interior,
         );
       }
 
@@ -690,16 +682,8 @@ export function createGame(root) {
         const top = bench.parts.get('tampo');
 
         const motor = new BenchEngine({
-          position: [
-            bench.data.position[0] - 0.35,
-            0,
-            bench.data.position[2],
-          ],
-          size: [
-            2.8,
-            top.position.y + top.scale.y / 2 - 0.055,
-            1.1,
-          ],
+          position: [bench.data.position[0] - 0.35, 0, bench.data.position[2]],
+          size: [2.8, top.position.y + top.scale.y / 2 - 0.055, 1.1],
         });
 
         engine.world.interior.add(motor.group);
@@ -757,10 +741,7 @@ export function createGame(root) {
             chooseVehicle(vehicle);
           }
         },
-        () =>
-          state === 'playing' &&
-          !engine.driving?.active &&
-          !repairTool?.equipped,
+        () => state === 'playing' && !engine.driving?.active && !repairTool?.equipped,
         [engine.renderer.domElement, ui.$('look-zone')],
       );
 
@@ -855,12 +836,8 @@ export function createGame(root) {
             openEquipment();
           }
 
-          if (e.code === 'Digit1' && !e.repeat && state === 'playing') {
-            repairTool?.select('martelo');
-          }
-
           if (e.code === 'Digit2' && !e.repeat && state === 'playing') {
-            repairTool?.select('chave');
+            repairTool?.equip();
           }
 
           if (e.code === 'Escape') {
@@ -870,10 +847,7 @@ export function createGame(root) {
               inspection.close();
             } else if (state === 'vehicle-choice') {
               resume();
-            } else if (
-              state === 'paused' &&
-              !ui.$('modal-backdrop').classList.contains('hidden')
-            ) {
+            } else if (state === 'paused' && !ui.$('modal-backdrop').classList.contains('hidden')) {
               resume();
             } else if (state === 'playing') {
               pause();
@@ -900,19 +874,21 @@ export function createGame(root) {
 
         let target = interaction.update(canPlay && !driving);
 
-        if (!target && canPlay && !driving && engine.driving?.isNearby()) {
+        if (canPlay && !driving && engine.driving?.isNearby() && (!target || engine.driving.needsRepair)) {
           target = {
             data: { name: 'Carro de testes' },
-            actionLabel: engine.driving.needsRepair
-              ? 'Carro amassado · E: diagnóstico · 1 martelo · 2 chave'
-              : 'Dirigir na pista · E',
+            actionLabel: engine.driving.flatWheelId
+              ? `${engine.driving.flatWheelLabel} furado · E para trocar`
+              : engine.driving.needsRepair
+                ? 'Oficina de reparos · E para abrir'
+                : 'Dirigir na pista · E',
           };
         }
 
         repairTool?.update(dt, canPlay && !driving);
         ui.updateInteraction(target, canPlay && !driving);
         ui.updateDrive(engine.driving);
-        ui.updateRepair(engine.driving?.repairStatus?.() ?? null);
+        ui.updateRepair(canPlay ? engine.driving?.repairStatus?.() : null);
       });
 
       ui.show('loading', false);

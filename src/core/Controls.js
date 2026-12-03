@@ -38,8 +38,14 @@ export class Controls {
   }
 
   look(dx, dy) {
-    this.yaw -= dx * 0.0022 * this.sensitivity;
-    this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch - dy * 0.0022 * this.sensitivity));
+    const yaw = dx * 0.0022 * this.sensitivity;
+    const pitch = dy * 0.0022 * this.sensitivity;
+    if (this.onLook) {
+      this.onLook(yaw, pitch);
+      return;
+    }
+    this.yaw -= yaw;
+    this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch - pitch));
     this.applyRotation();
   }
   applyRotation() { this.camera.rotation.set(this.pitch, this.yaw, 0); }

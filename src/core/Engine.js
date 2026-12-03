@@ -6,7 +6,8 @@ import { createOutdoorArea } from '../world/OutdoorArea.js';
 import { EquipmentRegistry } from '../objects/EquipmentRegistry.js';
 import { DrivingSystem } from '../systems/DrivingSystem.js';
 import { GameLoop } from './GameLoop.js';
-import { createRenderer, applyRendererQuality } from '../graphics/Renderer.js';
+import { createRenderer, applyLightShadow, applyRendererQuality, applyTextureQuality } from '../graphics/Renderer.js';
+import { graphicsPreset } from '../graphics/QualityPresets.js';
 import { StaticReflections } from '../graphics/StaticReflections.js';
 import { disposeObject3D } from '../utils/DisposeUtils.js';
 import { resolveWorkshopArea, insideWorkshop } from './AreaZones.js';
@@ -21,7 +22,7 @@ export class Engine {
     Object.assign(this, { config, container });
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(INDOOR_SKY);
-    // FogExp2 densa no pátio (Silent Hill); quase imperceptível no interior.
+    // A neblina do pátio acompanha o alcance do preset.
     this.scene.fog = new THREE.FogExp2(INDOOR_SKY, 0.012);
     this.camera = new THREE.PerspectiveCamera(65, 1, 0.08, 100);
     this.renderer = createRenderer(container);
@@ -32,6 +33,10 @@ export class Engine {
     try {
       this.collision = new CollisionSystem(config.playerRadius);
       this.world = createWorkshop(this.scene, this.collision, config);
+      this.surfaceMaps = new Map(
+        Object.values(this.world.materials).filter(material => material.bumpMap || material.roughnessMap)
+          .map(material => [material, { bumpMap: material.bumpMap, roughnessMap: material.roughnessMap }]),
+      );
       this.outdoor = createOutdoorArea(this.scene, this.collision, config);
       this.registry = new EquipmentRegistry(this.scene, this.world.materials, this.collision, this.world.interior);
       this.controls = new Controls(this.camera, this.renderer.domElement, this.collision, config, onPause);
@@ -39,12 +44,14 @@ export class Engine {
       this.vr = new VRManager(this, {
         onInteract: () => this.onVRInteract?.(),
         onError: message => this.onVRError?.(message),
-        onExit: () => this.onVRExit?.(),
+        onExit: () => {
+          if (!this.disposed) this.prepareReflections();
+          this.onVRExit?.();
+        },
       });
       this.vrMovement = new VRMovement(this);
       this.controls.reset();
       this.applySettings(settings);
-      this.applyArea('inside');
       this.resize = () => {
         const w = container.clientWidth, h = container.clientHeight;
         this.camera.aspect = w / Math.max(h, 1); this.camera.updateProjectionMatrix();
@@ -66,17 +73,23 @@ export class Engine {
     }
   }
   applySettings(settings) {
-    if (!this.vr?.active) applyRendererQuality(this.renderer, settings.quality);
-    const sun = this.world.lights.sun;
-    sun.castShadow = false;
-    const showInterior = this.area !== 'outside';
-    this.world.lights.fill.visible = showInterior && settings.quality !== 'low';
-    this.world.lights.secondary.visible = showInterior && settings.quality !== 'low';
-    this.scene.environmentIntensity = settings.quality === 'low' ? 0 : 0.25;
-    this.quality = settings.quality;
     this.controls.sensitivity = settings.sensitivity;
-    this.resize?.();
+    const preset = graphicsPreset(settings.quality);
+    applyRendererQuality(this.renderer, preset.id, undefined, this.vr);
+    if (this.graphics === preset) return;
+    this.graphics = preset;
+    const maxShadowSize = this.renderer.capabilities.maxTextureSize;
+    applyLightShadow(this.world.lights.sun, preset.shadowSize, maxShadowSize);
+    applyLightShadow(this.outdoor.lights.sun, preset.shadowSize, maxShadowSize);
+    this.outdoor.horizon.visible = preset.horizon;
+    this.scene.environmentIntensity = preset.reflectionIntensity;
+    this.driving.setSmokeDensity(preset.smokeDensity);
+    this.updateTextureQuality();
+    this.applyArea(this.area);
     if (this.initialized) this.prepareReflections();
+  }
+  updateTextureQuality() {
+    applyTextureQuality(this.scene, this.surfaceMaps, this.graphics, this.renderer.capabilities.getMaxAnisotropy());
   }
   /** Alterna interior, pátio ou a faixa de transição do portão. */
   applyArea(area) {
@@ -91,8 +104,8 @@ export class Engine {
     this.outdoor.lights.sun.visible = showOutdoor;
     this.world.lights.hemi.visible = showInterior;
     this.world.lights.sun.visible = showInterior;
-    this.world.lights.fill.visible = showInterior && this.quality !== 'low';
-    this.world.lights.secondary.visible = showInterior && this.quality !== 'low';
+    this.world.lights.fill.visible = showInterior && this.graphics.fillLights >= 1;
+    this.world.lights.secondary.visible = showInterior && this.graphics.fillLights >= 2;
     if (this.fleet) this.fleet.root.visible = showInterior;
     this.applyAtmosphere();
   }
@@ -101,8 +114,8 @@ export class Engine {
     this.inside = cameraInside;
     this.scene.background.set(cameraInside ? INDOOR_SKY : OUTDOOR_SKY);
     this.scene.fog.color.set(cameraInside ? INDOOR_SKY : OUTDOOR_SKY);
-    this.scene.fog.density = cameraInside ? 0.012 : 0.03;
-    this.camera.far = cameraInside ? 100 : 200;
+    this.scene.fog.density = cameraInside ? 0.012 : this.graphics.outdoorFog;
+    this.camera.far = cameraInside ? this.graphics.indoorDistance : this.graphics.outdoorDistance;
     this.camera.updateProjectionMatrix();
   }
   updateArea() {
@@ -116,6 +129,7 @@ export class Engine {
   start(onFrame) {
     if (this.disposed) throw new Error('Engine já encerrado.');
     this.onFrame = onFrame;
+    if (this.graphics) this.updateTextureQuality();
     this.prepareReflections();
     if (this.outdoor && this.driving && typeof this.renderer.compile === 'function') {
       // Compila as três combinações antes do laço para a troca de área não travar.
@@ -177,6 +191,7 @@ export class Engine {
     try {
       for (const placement of placements) await this.fleet.load(placement);
       if (this.disposed) return;
+      this.updateTextureQuality();
       this.prepareReflections();
       await this.fleet.prepare(this.scene, this.camera);
     } catch (error) {
@@ -185,7 +200,22 @@ export class Engine {
     }
   }
   prepareReflections() {
-    this.reflections.prepare(this.quality);
+    const size = this.graphics.reflectionSize;
+    if (this.vr?.entered || !this.reflections.needsCapture(size)) {
+      this.reflections.prepare(size, false);
+      return;
+    }
+    const area = this.area;
+    try {
+      if (area !== 'inside') this.applyArea('inside');
+      this.scene.background.set(INDOOR_SKY);
+      this.scene.fog.color.set(INDOOR_SKY);
+      this.scene.fog.density = 0.012;
+      this.reflections.prepare(size);
+    } finally {
+      if (area !== 'inside') this.applyArea(area);
+      else this.applyAtmosphere();
+    }
   }
   focus(item) {
     const dir = item.anchor.clone().sub(this.camera.position);
@@ -206,6 +236,8 @@ export class Engine {
     this.reflections.dispose();
     this.controls?.dispose(); window.removeEventListener('resize', this.resize);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+    // Os mapas desligados no preset Baixa continuam pertencendo à cena.
+    for (const [material, maps] of this.surfaceMaps ?? []) Object.assign(material, maps);
     disposeObject3D(this.scene);
     this.scene.clear();
     this.renderer.dispose(); this.renderer.domElement.remove();

@@ -11,7 +11,7 @@ export class TireStack {
     this.mesh = new THREE.InstancedMesh(geometry, material, 3);
     this.mesh.name = 'pilha de pneus';
     this.mesh.userData.static = false;
-    this.mesh.castShadow = this.mesh.receiveShadow = false;
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.dummy = new THREE.Object3D();
     this.spinAxis = new THREE.Vector3();
     this.spinStep = new THREE.Quaternion();

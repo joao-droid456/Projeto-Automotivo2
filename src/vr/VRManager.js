@@ -40,6 +40,7 @@ export class VRManager {
     this.savedQuaternion = new Quaternion();
     this.savedParent = null;
     this.previousPixelRatio = 1;
+    this.phoneSharing = false;
     this.recenterYaw = null;
     this.recenterEuler = new Euler();
     this.worldQuaternion = new Quaternion();
@@ -102,9 +103,9 @@ export class VRManager {
       this.entered = true;
       if (selected === 'webxr') await this.startWebXR();
       else await this.orientation.enable();
-      this.renderer.setPixelRatio?.(Math.min(this.previousPixelRatio, immersivePixelRatioLimit));
       this.mode = selected;
       this.active = true;
+      this.applyImmersivePixelRatio();
       this.input.setActive(true);
       this.hud.setVisible(selected !== 'phone');
       this.focusedHUD = null;
@@ -199,6 +200,7 @@ export class VRManager {
     this.recenterYaw = null;
     this.active = false;
     this.mode = null;
+    this.phoneSharing = false;
     if (wasActive) this.onExit();
   }
 
@@ -243,7 +245,19 @@ export class VRManager {
 
   setPhoneSharing(sharing) {
     if (this.mode !== 'phone') return;
-    const limit = sharing ? phoneSharingPixelRatioLimit : immersivePixelRatioLimit;
+    this.phoneSharing = sharing;
+    this.applyImmersivePixelRatio();
+  }
+
+  setBasePixelRatio(ratio) {
+    this.previousPixelRatio = ratio;
+    if (this.active) this.applyImmersivePixelRatio();
+  }
+
+  applyImmersivePixelRatio() {
+    // O WebXR dimensiona seu próprio framebuffer e não aceita redimensionar o canvas em sessão.
+    if (this.mode === 'webxr') return;
+    const limit = this.phoneSharing ? phoneSharingPixelRatioLimit : immersivePixelRatioLimit;
     this.renderer.setPixelRatio?.(Math.min(this.previousPixelRatio, limit));
   }
 

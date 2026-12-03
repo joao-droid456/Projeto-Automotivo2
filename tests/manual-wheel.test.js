@@ -101,7 +101,7 @@ test('arraste por raio mantém o ponto de pega e não move ao encerrar ou em rai
   assert.equal(drag.move(start, target), false);
 });
 
-function fixture(wheelId, rotation = 0) {
+function fixture(wheelId, rotation = 0, replacement) {
   const canvas = new EventTarget(),
     captures = new Set();
   canvas.style = {};
@@ -110,7 +110,7 @@ function fixture(wheelId, rotation = 0) {
   canvas.hasPointerCapture = id => captures.has(id);
   canvas.releasePointerCapture = id => captures.delete(id);
   const scene = new THREE.Scene(),
-    vehicle = new Vehicle([0, 0, 0]);
+    vehicle = new Vehicle([0, 0, 0], replacement ? { displayOnly: true, serviceWheels: true } : {});
   scene.add(vehicle.group);
   vehicle.group.rotation.y = rotation;
   const camera = new THREE.PerspectiveCamera(45, 1000 / 600, 0.01, 100);
@@ -141,6 +141,7 @@ function fixture(wheelId, rotation = 0) {
   };
   const session = new ManualWheelSession(inspection, vehicle, {
     wheelId,
+    replacement,
     activityId: wheelId ? `montagem-roda:${wheelId}` : 'montagem-roda',
     progress: { complete: (...args) => saved.push(args) },
   });
@@ -195,6 +196,61 @@ function fixture(wheelId, rotation = 0) {
     dispose,
   };
 }
+
+test('o macaco ergue o carro, exige o estepe e só conclui ao baixar', () => {
+  const calls = [];
+  const f = fixture('front-wheel-left', Math.PI / 2, {
+    showSpare: () => calls.push('spare'),
+    complete: () => calls.push('complete'),
+    restore: () => calls.push('restore'),
+  });
+  const s = f.session;
+  try {
+    assert.equal(s.activity.phase, 'jack');
+    assert.equal(s.activity.turnBolt(0, 1).ok, false);
+    f.click(s.supportMarker.group.position);
+    assert.equal(f.vehicle.group.position.y, 0);
+    s.selectTool('jack');
+    f.click(s.supportMarker.group.position);
+    assert.equal(s.activity.phase, 'loosen');
+    assert.equal(f.vehicle.group.position.y, 0.2);
+    s.selectTool('socket');
+    for (let i = 0; i < 4; i++) f.turn(i, -1);
+    s.selectTool('hand');
+    for (let i = 0; i < 4; i++) f.click(s.boltMarkers[i].group.position);
+    const from = f.screen(s.wheel.getWorldPosition(new THREE.Vector3()));
+    const away = { x: from.x + 160, y: from.y };
+    f.emit('pointerdown', from);
+    f.emit('pointermove', away);
+    f.emit('pointerup', away);
+    assert.equal(s.activity.phase, 'spare');
+    assert.equal(s.activity.canSnap(0, 0), false);
+    f.click(s.wheel.position);
+    assert.deepEqual(calls, ['spare']);
+    const spare = f.screen(s.wheel.position);
+    const seat = f.screen(s.seat);
+    f.emit('pointerdown', spare);
+    f.emit('pointermove', seat);
+    f.emit('pointerup', seat);
+    s.update(1);
+    assert.equal(s.activity.phase, 'installBolts');
+    for (let i = 0; i < 4; i++) f.click(s.boltMarkers[i].group.position);
+    s.selectTool('torque');
+    for (const i of [0, 2, 1, 3]) f.turn(i, 1);
+    s.selectTool('inspect');
+    f.click(s.hubMarker.group.position);
+    assert.equal(s.activity.phase, 'lower');
+    assert.deepEqual(calls, ['spare']);
+    s.selectTool('jack');
+    f.click(s.supportMarker.group.position);
+    assert.equal(s.activity.completed, true);
+    assert.equal(f.vehicle.group.position.y, 0);
+    assert.deepEqual(calls, ['spare', 'complete']);
+  } finally {
+    f.dispose();
+  }
+  assert.deepEqual(calls, ['spare', 'complete', 'restore']);
+});
 
 for (const wheelId of ['front-wheel-left', 'front-wheel-right', 'rear-wheel-left', 'rear-wheel-right']) {
   test(`troca completa com gestos na ${wheelId} preserva as outras rodas`, () => {

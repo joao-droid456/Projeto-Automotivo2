@@ -12,6 +12,7 @@ import { EquipmentRegistry } from '../src/objects/EquipmentRegistry.js';
 import { CollisionSystem } from '../src/core/CollisionSystem.js';
 import { validateVehiclePlacement, VEHICLES } from '../src/vehicles/VehicleData.js';
 import { applyRendererQuality } from '../src/graphics/Renderer.js';
+import { StaticReflections } from '../src/graphics/StaticReflections.js';
 import { bindTouchControls } from '../src/ui/TouchControls.js';
 import { Engine } from '../src/core/Engine.js';
 
@@ -198,7 +199,7 @@ test('cadastro de veículos valida dimensões, posição e LOD antes do carregam
   assert.throws(() => validateVehiclePlacement({ model: 'toString' }), /desconhecido/);
 });
 
-test('qualidade preserva limites de DPR e sombras desativadas', () => {
+test('presets aplicam limites de DPR e habilitam sombras somente em Média e Alta', () => {
   const renderer = {
     shadowMap: {},
     setPixelRatio(value) {
@@ -206,17 +207,134 @@ test('qualidade preserva limites de DPR e sombras desativadas', () => {
     },
   };
   for (const [quality, expected] of [
-    ['low', 1],
+    ['low', 0.75],
     ['medium', 1.5],
     ['high', 2],
     ['invalid', 1.5],
   ]) {
     applyRendererQuality(renderer, quality, 3);
     assert.equal(renderer.ratio, expected);
-    assert.equal(renderer.shadowMap.enabled, false);
+    assert.equal(renderer.shadowMap.enabled, quality !== 'low');
   }
   applyRendererQuality(renderer, 'high', 1);
   assert.equal(renderer.ratio, 1);
+});
+
+test('trocar presets com a engine ativa restaura iluminação, texturas, efeitos e distância sem remontar a cena', () => {
+  const config = JSON.parse(readFileSync(new URL('../public/data/workshop.json', import.meta.url)));
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color();
+  scene.fog = new THREE.FogExp2();
+  const texture = new THREE.Texture();
+  const bumpMap = new THREE.Texture();
+  const material = new THREE.MeshStandardMaterial({ map: texture, bumpMap, roughnessMap: bumpMap });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(), material);
+  const world = {
+    interior: new THREE.Group(),
+    exterior: new THREE.Group(),
+    lights: { sun: new THREE.DirectionalLight(), hemi: {}, fill: {}, secondary: {} },
+  };
+  world.interior.add(floor);
+  scene.add(world.interior, world.exterior);
+  const outdoor = {
+    root: new THREE.Group(),
+    backdrop: new THREE.Group(),
+    horizon: new THREE.Group(),
+    lights: { sun: new THREE.DirectionalLight(), hemi: {} },
+  };
+  outdoor.backdrop.add(outdoor.horizon);
+  scene.add(outdoor.root, outdoor.backdrop);
+  const reflections = new StaticReflections({}, scene);
+  const captures = [];
+  const disposals = [];
+  const renderer = {
+    setPixelRatio(value) {
+      this.ratio = value;
+    },
+    shadowMap: {},
+    capabilities: { getMaxAnisotropy: () => 8, maxTextureSize: 2048 },
+  };
+  const engine = Object.assign(Object.create(Engine.prototype), {
+    config,
+    scene,
+    world,
+    outdoor,
+    reflections,
+    renderer,
+    camera: new THREE.PerspectiveCamera(),
+    area: 'inside',
+    controls: {},
+    driving: {
+      setSmokeDensity(value) {
+        this.smokeDensity = value;
+      },
+    },
+    surfaceMaps: new Map([[material, { bumpMap, roughnessMap: bumpMap }]]),
+    initialized: true,
+  });
+  reflections.capture = size => {
+    assert.equal(engine.area, 'inside');
+    assert.equal(world.interior.visible, true);
+    assert.equal(scene.fog.density, 0.012);
+    captures.push(size);
+    return { texture: { size }, dispose: () => disposals.push(size) };
+  };
+  const low = { quality: 'low', sensitivity: 0.8 };
+  const medium = { quality: 'medium', sensitivity: 1 };
+  const high = { quality: 'high', sensitivity: 1 };
+  engine.applySettings(medium);
+  assert.equal(engine.camera.far, 100);
+  assert.equal(world.lights.fill.visible, true);
+  assert.equal(world.lights.secondary.visible, false);
+  assert.equal(world.lights.sun.shadow.mapSize.x, 1024);
+  assert.equal(scene.environment.size, 128);
+  assert.equal(texture.anisotropy, 4);
+  assert.equal(engine.driving.smokeDensity, 0.5);
+
+  let shadowDisposals = 0;
+  world.lights.sun.shadow.map = { dispose: () => shadowDisposals++ };
+  engine.camera.position.z = config.depth / 2 + 10;
+  engine.applyArea('outside');
+  engine.applySettings(low);
+  assert.equal(shadowDisposals, 1);
+  assert.equal(world.lights.sun.shadow.map, null);
+  assert.equal(outdoor.lights.sun.castShadow, false);
+  assert.equal(engine.camera.far, 115);
+  assert.equal(outdoor.horizon.visible, false);
+  assert.equal(outdoor.root.visible, true);
+  assert.equal(scene.environment, null);
+  assert.equal(material.bumpMap, null);
+  assert.equal(material.roughnessMap, null);
+  assert.equal(texture.anisotropy, 1);
+  assert.equal(engine.driving.smokeDensity, 0);
+  assert.equal(engine.controls.sensitivity, 0.8);
+
+  engine.applySettings(high);
+  assert.equal(engine.area, 'outside', 'capturar a sonda não altera a área do jogador');
+  assert.equal(engine.camera.far, 320);
+  assert.equal(scene.fog.density, 0.014);
+  assert.equal(outdoor.lights.sun.shadow.mapSize.x, 2048);
+  assert.equal(outdoor.lights.sun.castShadow, true);
+  assert.equal(scene.environment.size, 256);
+  assert.equal(material.bumpMap, bumpMap);
+  assert.equal(material.roughnessMap, bumpMap);
+  assert.equal(texture.anisotropy, 8);
+  assert.equal(engine.driving.smokeDensity, 1);
+  assert.equal(outdoor.horizon.visible, true);
+  assert.equal(world.lights.fill.visible, false);
+  engine.camera.position.z = 0;
+  engine.applyArea('inside');
+  assert.equal(world.lights.secondary.visible, true);
+  assert.equal(engine.camera.far, 140);
+  engine.applySettings(low);
+  engine.applySettings(medium);
+  engine.applySettings(high);
+  assert.deepEqual(captures, [128, 256]);
+  assert.equal(floor.parent, world.interior);
+  reflections.dispose();
+  assert.deepEqual(disposals, [128, 256]);
+  assert.equal(scene.environment, null);
+  disposeObject3D(scene);
 });
 
 test('encerramento do motor é idempotente e libera cena, mapa e canvas', () => {

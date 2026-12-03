@@ -84,6 +84,10 @@ export class DriftSmoke {
   }
 
   update(dt, camera) {
+    if (this.live === 0) {
+      this.mesh.visible = false;
+      return;
+    }
     const step = Math.min(Math.max(dt, 0), 0.1);
     this.mesh.quaternion.identity();
     for (let i = 0; i < this.capacity; i++) {
@@ -116,6 +120,11 @@ export class DriftSmoke {
   }
 
   clear() {
+    if (this.live === 0) {
+      this.mesh.visible = false;
+      this.index = 0;
+      return;
+    }
     for (let i = 0; i < this.capacity; i++) {
       this.particles[i].life = 0;
       this.hide(i);

@@ -11,7 +11,7 @@ function cellKey(object, cell) {
   return `${Math.floor(_center.x / cell)}:${Math.floor(_center.z / cell)}`;
 }
 
-export function batchStaticWorld(root, cell = 10) {
+export function batchStaticWorld(root, cell = 10, minBatchSize = 3) {
   const groups = new Map(); root.updateMatrixWorld(true);
   root.traverse(object => {
     if (!object.isMesh || object.isInstancedMesh || object.name === 'piso' || !object.visible || object.material?.transparent || !object.userData.static) return;
@@ -20,7 +20,7 @@ export function batchStaticWorld(root, cell = 10) {
   });
   let saved = 0;
   for (const objects of groups.values()) {
-    if (objects.length < 3) continue;
+    if (objects.length < minBatchSize) continue;
     const source = objects[0], batch = new THREE.InstancedMesh(source.geometry, source.material, objects.length);
     batch.name = 'lote estático'; batch.castShadow = source.castShadow; batch.receiveShadow = source.receiveShadow;
     batch.userData.sourceNames = objects.map(o => o.name);
@@ -39,7 +39,7 @@ export function batchStaticWorld(root, cell = 10) {
   });
   const inverse = root.matrixWorld.clone().invert();
   for (const objects of byMaterial.values()) {
-    if (objects.length < 3) continue;
+    if (objects.length < minBatchSize) continue;
     const geometries = objects.map(o => {
       let geometry = o.geometry.clone();
       geometry.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld));

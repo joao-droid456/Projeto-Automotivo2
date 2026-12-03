@@ -6,6 +6,9 @@ export default {
 
   plugins: [phonePairing()],
 
+  // O Vite 8.3.5 tenta consultar unidades de rede ao resolver caminhos reais no Windows.
+  resolve: { preserveSymlinks: process.platform === 'win32' },
+
   server: {
     watch: {
       ignored: ['**/.browser-*/**', '**/.npm-cache/**'],

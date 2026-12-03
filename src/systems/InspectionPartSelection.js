@@ -46,6 +46,7 @@ export class InspectionPartSelection {
         if (part) {
           this.selected = part;
           session.selectPart(part);
+          this.dirty = true;
         }
       },
       options,
@@ -80,7 +81,9 @@ export class InspectionPartSelection {
         : candidate.object.material;
       return material?.visible !== false && material?.opacity !== 0;
     });
-    return hit ? partFromHit(hit, this.root, this.procedural) : null;
+    if (!hit) return null;
+    if (this.session.repair) return this.session.repair.partFromHit(hit.object);
+    return partFromHit(hit, this.root, this.procedural);
   }
 
   update() {

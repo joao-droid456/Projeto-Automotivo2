@@ -124,8 +124,7 @@ export class InspectionWorkbench {
       if (a.step > 0 && a.step < 3) v.terminals[1].material.color.set('#ff8b64');
       if (a.step > 1 && a.step < 3) v.terminals[0].material.color.set('#8ad6ff');
     }
-    if (['wiper', 'washer', 'plugs', 'pressure'].includes(this.job))
-      v.applyServiceStep(this.job, a.step);
+    if (['wiper', 'washer', 'plugs', 'pressure'].includes(this.job)) v.applyServiceStep(this.job, a.step);
   }
 
   restore() {

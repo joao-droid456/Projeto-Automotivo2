@@ -3,6 +3,7 @@ import {
   WheelMaintenanceActivity,
   WHEEL_MANUAL_LIMITS,
   WHEEL_TOOLS,
+  JACK_TOOL,
 } from '../education/WheelMaintenanceActivity.js';
 import { ConstrainedPartDrag } from '../interactions/ConstrainedPartDrag.js';
 import { disposeObject3D } from '../utils/DisposeUtils.js';
@@ -36,7 +37,7 @@ export class ManualWheelSession {
   constructor(
     inspection,
     vehicle,
-    { order, progress, activityId = 'montagem-roda', wheelId, onChange = () => {} } = {},
+    { order, progress, activityId = 'montagem-roda', wheelId, replacement, onChange = () => {} } = {},
   ) {
     const station = vehicle?.wheelStations?.get(wheelId || 'front-wheel-left');
     const wheel = station?.wheel || (!wheelId ? vehicle?.activeWheel : null);
@@ -45,23 +46,24 @@ export class ManualWheelSession {
     if (
       !wheel?.visible ||
       bolts?.length !== 4 ||
-      !supports?.length ||
+      (!replacement && !supports?.length) ||
       !bolts.every(bolt => bolt.parent === wheel && bolt.visible)
     )
       throw new Error('Esta prática requer a roda montada, quatro fixadores e os apoios do carro didático.');
-    Object.assign(this, { inspection, vehicle, progress, activityId, onChange });
+    Object.assign(this, { inspection, vehicle, progress, activityId, replacement, onChange });
     this.wheelId = wheelId || 'front-wheel-left';
     this.bolts = bolts;
     this.supports = supports;
-    this.activity = new WheelMaintenanceActivity(order);
+    this.activity = new WheelMaintenanceActivity(order, { requiresJack: Boolean(replacement) });
     this.active = true;
     this.busy = false;
     this.wheelAngle = 0;
     this.canvas = inspection.engine.renderer.domElement;
     this.orbit = inspection.orbit;
     this.wheel = wheel;
-    this.supportObject = supports.find(object => object.position.y > 0.1);
-    if (!this.supportObject) throw new Error('Apoio da roda indisponível.');
+    this.supportObject = supports?.find(object => object.position.y > 0.1);
+    if (!replacement && !this.supportObject) throw new Error('Apoio da roda indisponível.');
+    this.groundHeight = vehicle.group.position.y;
     this.snapshots = [remember(this.wheel), ...bolts.map(remember)];
     this.savedView = {
       position: inspection.camera.position.clone(),
@@ -136,7 +138,10 @@ export class ManualWheelSession {
     this.boltMarkers = this.bolts.map((_, index) => marker('bolt', index));
     this.supportMarker = marker('support');
     this.supportMarker.group.scale.setScalar(1.5);
-    this.supportPoint = this.supportObject.getWorldPosition(new THREE.Vector3());
+    if (this.replacement) this.buildJack();
+    this.supportPoint = this.replacement
+      ? this.jack.position.clone()
+      : this.supportObject.getWorldPosition(new THREE.Vector3());
     this.supportMarker.group.position
       .copy(this.supportPoint)
       .addScaledVector(this.right, 0.43)
@@ -200,12 +205,56 @@ export class ManualWheelSession {
     ];
   }
 
+  buildJack() {
+    this.jack = new THREE.Group();
+    this.jack.position.copy(this.seat).addScaledVector(this.right, 0.52).addScaledVector(this.axis, -0.22);
+    this.jack.position.y -= 0.38;
+    this.jack.quaternion.copy(this.seatQuaternion);
+    const dark = new THREE.MeshStandardMaterial({ color: '#38454e' });
+    const steel = new THREE.MeshStandardMaterial({ color: '#c99235', metalness: 0.45, roughness: 0.55 });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.06, 0.22), dark);
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.6, 0.12), steel);
+    this.jackHead = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.045, 0.16), dark);
+    this.jackShaft = shaft;
+    this.jack.add(base, shaft, this.jackHead);
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(8, 8),
+      new THREE.MeshStandardMaterial({ color: '#303d48', roughness: 0.95 }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = this.jack.position.y - 0.03;
+    this.stage.add(floor, this.jack);
+    this.positionJack(false);
+  }
+
+  positionJack(raised) {
+    const height = raised ? 0.44 : 0.24;
+    this.jackShaft.scale.y = height / 0.6;
+    this.jackShaft.position.y = height / 2;
+    this.jackHead.position.y = height;
+  }
+
+  operateJack() {
+    const result = this.activity.operateJack();
+    if (result.ok) {
+      const raised = !this.activity.completed;
+      this.vehicle.group.position.y = this.groundHeight + (raised ? 0.2 : 0);
+      this.positionJack(raised);
+      this.wheel.getWorldPosition(this.seat);
+      this.hubMarker.group.position.copy(this.seat).addScaledVector(this.axis, 0.23);
+      this.snapRing.position.copy(this.seat).addScaledVector(this.axis, 0.12);
+      if (raised) this.focus();
+      else this.replacement.complete();
+    }
+    this.notify(result.message);
+  }
+
   get view() {
     return {
       phase: this.activity.phase,
       instruction: this.activity.instruction,
       tool: this.activity.tool,
-      tools: WHEEL_TOOLS,
+      tools: this.replacement ? [JACK_TOOL, ...WHEEL_TOOLS] : WHEEL_TOOLS,
       busy: this.busy,
       completed: this.activity.completed,
       feedback: this.feedback || '',
@@ -256,7 +305,7 @@ export class ManualWheelSession {
     this.pickObjects.length = 0;
     for (const object of this.hitObjects) {
       const kind = object.userData.manualTarget?.kind;
-      if (kind === 'support' && this.activity.phase !== 'prepare') continue;
+      if (kind === 'support' && !['prepare', 'jack', 'lower'].includes(this.activity.phase)) continue;
       if (kind === 'hub' && this.activity.phase !== 'verify') continue;
       this.pickObjects.push(object);
     }
@@ -295,16 +344,26 @@ export class ManualWheelSession {
     this.claim(event);
     if (this.busy || this.activity.completed) return;
     const a = this.activity;
+    if (target.kind === 'support' && this.replacement) {
+      this.operateJack();
+      return;
+    }
     if (target.kind === 'support' && a.phase === 'prepare') {
       this.notify(a.confirmSupport(this.supports.length > 0).message);
       return;
     }
     if (target.kind === 'hub' && a.phase === 'verify') {
       const result = a.verify();
-      if (result.ok && !this.saved) {
+      if (result.ok && a.completed && !this.saved) {
         this.saved = true;
         this.progress?.complete(this.activityId, Math.max(0, 100 - a.mistakes * 5), 100);
       }
+      this.notify(result.message);
+      return;
+    }
+    if (target.kind === 'wheel' && a.phase === 'spare') {
+      const result = a.takeSpare();
+      if (result.ok) this.replacement.showSpare();
       this.notify(result.message);
       return;
     }
@@ -519,7 +578,9 @@ export class ManualWheelSession {
   syncTargets() {
     if (!this.boltMarkers) return;
     const a = this.activity;
-    this.supportMarker.ring.visible = this.supportLine.visible = a.phase === 'prepare';
+    this.supportMarker.ring.visible = this.supportLine.visible = ['prepare', 'jack', 'lower'].includes(
+      a.phase,
+    );
     this.hubMarker.ring.visible = a.phase === 'verify';
     this.snapRing.visible = ['removeWheel', 'returnWheel'].includes(a.phase);
     this.bolts.forEach((bolt, i) => {
@@ -565,6 +626,10 @@ export class ManualWheelSession {
     this.abort.abort();
     this.animation = null;
     this.snapshots.forEach(restore);
+    if (this.replacement) {
+      this.vehicle.group.position.y = this.groundHeight;
+      this.replacement.restore();
+    }
     this.stage.removeFromParent();
     disposeObject3D(this.stage);
     this.stage.clear();

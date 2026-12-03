@@ -57,6 +57,21 @@ test('armazenamento bloqueado ou corrompido não impede progresso em memória', 
   p.complete('demo', 1, 2); assert.equal(p.available, false); assert.equal(p.data.completed.demo.score, 1);
   const corrupted = new ProgressSystem({ getItem: () => '{invalid' }); assert.equal(corrupted.available, false);
 });
+test('os três presets persistem e uma preferência inválida volta para Média', () => {
+  const storage = {
+    value: null,
+    getItem() { return this.value; },
+    setItem(_key, value) { this.value = value; },
+  };
+  for (const quality of ['low', 'medium', 'high']) {
+    new ProgressSystem(storage).settings({ quality });
+    assert.equal(new ProgressSystem(storage).data.settings.quality, quality);
+  }
+  storage.value = JSON.stringify({ settings: { quality: 'toString', audio: true } });
+  const restored = new ProgressSystem(storage);
+  assert.equal(restored.data.settings.quality, 'medium');
+  assert.equal(restored.data.settings.audio, true);
+});
 test('dados possuem IDs únicos, respostas válidas e volumes internos à sala', () => {
   assert.equal(new Set(equipment.map(e => e.id)).size, equipment.length);
   for (const item of equipment) {

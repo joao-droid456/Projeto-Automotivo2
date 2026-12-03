@@ -1,13 +1,41 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createUndercarriage } from './Undercarriage.js';
-import { createVehicleExterior } from './VehicleExterior.js';
+import { createHoodSkin, createVehicleExterior } from './VehicleExterior.js';
 import { createVehicleInterior } from './VehicleInterior.js';
+import { createServiceTrim } from './VehicleTrim.js';
 
 const metal = new THREE.MeshStandardMaterial({ color: '#a9afb0', roughness: 0.32, metalness: 0.8 });
 const rubber = new THREE.MeshStandardMaterial({ color: '#252628', roughness: 0.93 });
 const black = new THREE.MeshStandardMaterial({ color: '#202a2c', roughness: 0.6 });
 const paint = color => new THREE.MeshPhysicalMaterial({ color, roughness: 0.44, metalness: 0.18, clearcoat: 0.25, clearcoatRoughness: 0.35 });
+function bodyPaint(color, detailed) {
+  if (!detailed) return new THREE.MeshStandardMaterial({ color, roughness: 0.32, metalness: 0.24 });
+  const size = 32;
+  const pixels = new Uint8Array(size * size * 4);
+  let seed = 2143;
+  for (let i = 0; i < pixels.length; i += 4) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const value = 237 + (seed >>> 28);
+    pixels.set([value, value, value, 255], i);
+  }
+  const finish = new THREE.DataTexture(pixels, size, size);
+  finish.wrapS = finish.wrapT = THREE.RepeatWrapping;
+  finish.repeat.set(15, 9);
+  finish.generateMipmaps = true;
+  finish.minFilter = THREE.LinearMipmapLinearFilter;
+  finish.magFilter = THREE.LinearFilter;
+  finish.needsUpdate = true;
+  return new THREE.MeshPhysicalMaterial({
+    color, roughness: 0.34, metalness: 0.28, clearcoat: 0.66, clearcoatRoughness: 0.24,
+    roughnessMap: finish,
+  });
+}
+
+function radialProfile(points, segments) {
+  return new THREE.LatheGeometry(points.map(([radius, depth]) => new THREE.Vector2(radius, depth)), segments)
+    .rotateX(Math.PI / 2);
+}
 const mesh = (geometry, material, position, parent) => {
   const m = new THREE.Mesh(geometry, material); m.position.set(...position); m.castShadow = m.receiveShadow = true; parent.add(m); return m;
 };
@@ -18,36 +46,27 @@ export function cylinder(radius, depth, material, position, parent, segments = 4
 export function createWheel(simple = false) {
   const group = new THREE.Group();
   const tag = (object, id) => { object.userData.inspectionPart = id; return object; };
-  if (simple) {
-    const tire = tag(mesh(new THREE.TorusGeometry(0.3, 0.095, 6, 24), rubber, [0, 0, 0], group), 'tire');
-    tire.scale.z = 1.3;
-    tag(cylinder(0.215, 0.16, black, [0, 0, 0], group, 16), 'wheel-rim');
-    tag(mesh(new THREE.TorusGeometry(0.205, 0.016, 4, 20), metal, [0, 0, 0.1], group), 'wheel-rim');
-    for (let i = 0; i < 5; i++) {
-      const angle = i / 5 * Math.PI * 2;
-      const spoke = mesh(new THREE.BoxGeometry(0.045, 0.145, 0.025), metal,
-        [Math.sin(angle) * 0.12, Math.cos(angle) * 0.12, 0.1], group);
-      spoke.rotation.z = -angle;
-      tag(spoke, 'wheel-spoke');
-    }
-    tag(cylinder(0.062, 0.04, metal, [0, 0, 0.12], group, 10), 'wheel-center-cap');
-    return group;
-  }
-  const tire = tag(mesh(new THREE.TorusGeometry(0.302, 0.093, 14, 56), rubber, [0, 0, 0], group), 'tire');
-  tire.scale.z = 1.35;
-  tag(cylinder(0.225, 0.15, black, [0, 0, 0.015], group), 'wheel-rim');
-  tag(cylinder(0.19, 0.16, metal, [0, 0, 0.03], group), 'wheel-rim');
-  const holes = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.032, 0.032, 0.012, 12), black, 8);
-  const holeTransform = new THREE.Object3D();
+  const segments = simple ? 20 : 36;
+  const tire = radialProfile([
+    [0.226, -0.086], [0.35, -0.125],
+    [0.395, -0.074], [0.395, 0.074], [0.35, 0.125],
+    [0.226, 0.086], [0.226, -0.086],
+  ], segments);
+  tag(mesh(tire, rubber, [0, 0, 0], group), 'tire');
+  tag(cylinder(0.231, 0.154, black, [0, 0, 0.01], group, segments), 'wheel-rim');
+  const lip = radialProfile([[0.212, 0.113], [0.224, 0.115], [0.235, 0.102], [0.233, 0.092]], segments);
+  tag(mesh(lip, metal, [0, 0, 0], group), 'wheel-rim');
+  const cap = new THREE.Shape();
+  cap.absarc(0, 0, 0.217, 0, Math.PI * 2);
   for (let i = 0; i < 8; i++) {
-    const angle = i * Math.PI / 4;
-    holeTransform.position.set(Math.sin(angle) * 0.145, Math.cos(angle) * 0.145, 0.12);
-    holeTransform.rotation.x = Math.PI / 2; holeTransform.updateMatrix(); holes.setMatrixAt(i, holeTransform.matrix);
+    const angle = (i / 8) * Math.PI * 2;
+    const vent = new THREE.Path();
+    vent.absellipse(0.165 * Math.cos(angle), 0.165 * Math.sin(angle), 0.032, 0.017, 0, Math.PI * 2, true, angle + Math.PI / 2);
+    cap.holes.push(vent);
   }
-  group.add(holes);
-  tag(holes, 'wheel-opening');
-  tag(mesh(new THREE.TorusGeometry(0.218, 0.008, 6, 40), metal, [0, 0, 0.095], group), 'wheel-rim');
-  tag(cylinder(0.075, 0.03, black, [0, 0, 0.14], group), 'wheel-center-cap');
+  tag(mesh(new THREE.ShapeGeometry(cap, 3), metal, [0, 0, 0.113], group), 'wheel-opening');
+  tag(cylinder(0.063, 0.031, metal, [0, 0, 0.129], group, 16), 'wheel-center-cap');
+  if (simple) return group;
   // Blocos repetidos da banda são instanciados, sem uma chamada de desenho por bloco.
   const tread = new THREE.InstancedMesh(new THREE.BoxGeometry(0.045, 0.009, 0.18), rubber, 52);
   const dummy = new THREE.Object3D();
@@ -57,61 +76,57 @@ export function createWheel(simple = false) {
   return group;
 }
 
+function wheelBoltPositions() {
+  return Array.from({ length: 4 }, (_, i) => {
+    const angle = i * Math.PI / 2;
+    return new THREE.Vector3(Math.sin(angle) * 0.105, Math.cos(angle) * 0.105, 0.17);
+  });
+}
+
+function createWheelBolts(wheel, positions = wheelBoltPositions()) {
+  return positions.map(position => {
+    const bolt = cylinder(0.023, 0.045, metal.clone(), position.toArray(), wheel, 6);
+    bolt.userData.inspectionPart = 'wheel-fastener';
+    return bolt;
+  });
+}
+
 export class Vehicle {
   constructor(position = [5.2, 0, -3], options = {}) {
     const displayOnly = options.displayOnly === true;
     const round = (size, material, pos, parent, radius = 0.05) => mesh(
       new RoundedBoxGeometry(...size, 1, radius), material, pos, parent);
-    const bodyPaint = color => displayOnly
-      ? new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.18 }) : paint(color);
     this.group = new THREE.Group(); this.group.position.set(...position);
     this.group.name = 'veiculo-didatico-estimado';
     this.group.userData.dynamic = !options.color;
-    const orange = bodyPaint(options.color || '#347d94'), cream = orange, red = orange, turquoise = black;
+    const body = bodyPaint(options.color || '#347d94', !displayOnly || options.serviceWheels);
     const glass = displayOnly
-      ? new THREE.MeshStandardMaterial({ color: '#425b60', metalness: 0.2, roughness: 0.3, side: THREE.DoubleSide })
-      : new THREE.MeshStandardMaterial({ color: '#425b60', metalness: 0.2, roughness: 0.18, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide });
+      ? new THREE.MeshStandardMaterial({ color: '#273c47', metalness: 0.37, roughness: 0.2, side: THREE.DoubleSide })
+      : new THREE.MeshStandardMaterial({ color: '#344d57', metalness: 0.22, transparent: true, opacity: 0.69, depthWrite: false, side: THREE.DoubleSide });
     glass.userData.inspectionPart = 'glass';
     round([3.85, 0.36, 1.56], black, [0, 0.51, 0], this.group);
     this.undercarriage = createUndercarriage({ metal, black, rubber, serviceable: options.serviceable });
     this.group.add(this.undercarriage);
-    this.group.add(createVehicleExterior({ body: orange, trim: black, metal, glass, fixedWipers: displayOnly }));
+    const rear = new THREE.MeshStandardMaterial({
+      color: '#96162c', emissive: '#51121b', emissiveIntensity: 0.24, roughness: 0.26, metalness: 0.22,
+    });
+    this.group.add(createVehicleExterior({ body, trim: black, metal, glass, brake: rear, fixedWipers: displayOnly }));
     this.interior = createVehicleInterior();
     this.group.add(this.interior);
-    // Flancs extrudés avec véritables passages de roue, pas de cube posé sur quatre roues.
-    const profile = new THREE.Shape();
-    profile.moveTo(-1.95, 0.48); profile.lineTo(-1.97, 0.88);
-    profile.quadraticCurveTo(-1.85, 1.04, -1.5, 1.05); profile.lineTo(1.56, 1.1);
-    profile.quadraticCurveTo(1.92, 1.1, 1.95, 0.9); profile.lineTo(1.95, 0.48); profile.lineTo(1.72, 0.48);
-    profile.bezierCurveTo(1.72, 1.03, 0.7, 1.03, 0.7, 0.48); profile.lineTo(-0.73, 0.48);
-    profile.bezierCurveTo(-0.73, 1.03, -1.75, 1.03, -1.75, 0.48); profile.closePath();
-    const bodyGeometry = new THREE.ExtrudeGeometry(profile, { depth: 0.065, bevelEnabled: true, bevelSize: 0.025, bevelThickness: 0.02, bevelSegments: displayOnly ? 1 : 2, curveSegments: displayOnly ? 6 : 16 });
-    for (const side of [-1, 1]) {
-      mesh(bodyGeometry, orange, [0, 0, side > 0 ? 0.76 : -0.825], this.group);
-      round([1.4, 0.36, 0.035], cream, [-0.15, 0.87, side * 0.81], this.group, 0.08);
-      round([1.35, 0.025, 0.035], black, [-0.15, 0.66, side * 0.84], this.group, 0.01);
-      round([0.23, 0.045, 0.045], black, [0.36, 1.05, side * 0.845], this.group, 0.018);
-      round([0.18, 0.12, 0.16], black, [-0.78, 1.22, side * 0.9], this.group, 0.04);
-    }
-    round([0.38, 0.4, 1.52], red, [1.79, 0.88, 0], this.group, 0.16);
-    round([0.85, 0.12, 1.64], orange, [1.48, 1.08, 0], this.group, 0.035);
-    const tailPaint = bodyPaint('#a92320');
-    for (const side of [-1, 1]) round([0.08, 0.22, 0.25], tailPaint, [2.01, 1.02, side * 0.59], this.group, 0.04).userData.inspectionPart = 'lights';
-    round([0.22, 0.23, 1.65], turquoise, [1.98, 0.59, 0], this.group, 0.08);
-    round([0.21, 0.23, 1.65], black, [-1.99, 0.59, 0], this.group, 0.06);
-    this.headlightMaterial = new THREE.MeshStandardMaterial({ color: '#e5f3ff', emissive: '#c8e9ff', emissiveIntensity: 0.05, roughness: 0.15 });
-    this.indicatorMaterial = new THREE.MeshStandardMaterial({ color: '#e89b29', emissive: '#ff9800', emissiveIntensity: 0 });
-    for (const side of [-1, 1]) {
-      round([0.15, 0.18, 0.43], this.headlightMaterial, [-1.95, 0.9, side * 0.52], this.group, 0.07).userData.inspectionPart = 'lights';
-      round([0.12, 0.09, 0.14], this.indicatorMaterial, [-1.97, 0.73, side * 0.65], this.group, 0.035).userData.inspectionPart = 'lights';
-      round([0.09, 0.09, 0.14], this.indicatorMaterial, [2.03, 0.86, side * 0.63], this.group, 0.03).userData.inspectionPart = 'lights';
-    }
-    round([0.12, 0.15, 0.55], black, [-2.02, 0.79, 0], this.group);
+    this.headlightMaterial = new THREE.MeshStandardMaterial({ color: '#7d939e', emissive: '#c8e9ff', emissiveIntensity: 0.05, roughness: 0.22, metalness: 0.36 });
+    this.indicatorMaterial = new THREE.MeshStandardMaterial({ color: '#be803c', emissive: '#ff9800', emissiveIntensity: 0, roughness: 0.28 });
+    this.trimStations = createServiceTrim(this.group, {
+      trim: black, rear, headlight: this.headlightMaterial, indicator: this.indicatorMaterial,
+    });
+    this.headlights = this.trimStations.farol;
     this.hood = new THREE.Group(); this.hood.position.set(-0.94, 1.08, 0); this.group.add(this.hood);
     this.hood.userData.inspectionPart = 'hood';
-    round([1.09, 0.12, 1.64], orange, [-0.51, -0.01, 0], this.hood, 0.035);
+    const hoodPaint = body.clone();
+    hoodPaint.side = THREE.DoubleSide;
+    this.hood.add(createHoodSkin(hoodPaint));
     if (displayOnly) {
       this.wheels = [];
+      if (options.serviceWheels) this.wheelStations = new Map();
       for (const x of [-1.24, 1.21]) for (const side of [-1, 1]) {
         const wheel = createWheel(true);
         wheel.userData.inspectionPart = `${x < 0 ? 'front' : 'rear'}-wheel-${side > 0 ? 'left' : 'right'}`;
@@ -119,6 +134,9 @@ export class Vehicle {
         if (side < 0) wheel.rotation.y = Math.PI;
         this.group.add(wheel);
         this.wheels.push(wheel);
+        if (this.wheelStations) {
+          this.wheelStations.set(wheel.userData.inspectionPart, { wheel, bolts: createWheelBolts(wheel) });
+        }
       }
       this.group.traverse(o => {
         if (!o.isMesh) return;
@@ -165,7 +183,7 @@ export class Vehicle {
       );
       this.wiperBlades.at(-1).userData.inspectionPart = 'wiper-blade';
     }
-    this.washer = new THREE.Group(); this.washer.position.set(-1.7, 0.8, 0.7); this.group.add(this.washer);
+    this.washer = new THREE.Group(); this.washer.position.set(-1.7, 0.8, 0.66); this.group.add(this.washer);
     this.washer.userData.inspectionPart = 'washer';
     round([0.2, 0.3, 0.16], new THREE.MeshStandardMaterial({ color: '#d5dad9', roughness: 0.5, metalness: 0.08 }), [0, 0, 0], this.washer, 0.03);
     this.washerFluid = round([0.14, 0.22, 0.025], new THREE.MeshStandardMaterial({ color: '#4aa7d8', roughness: 0.35, metalness: 0.05 }), [0, -0.02, 0.086], this.washer, 0.01);
@@ -215,12 +233,9 @@ export class Vehicle {
       for (const object of [base, support]) { object.userData.inspectionPart = 'wheel-support'; this.wheelSupports.push(object); }
       this.wheelStations.get(`${x < 0 ? 'front' : 'rear'}-wheel-${side > 0 ? 'left' : 'right'}`).supports.push(base, support);
     }
-    this.boltPositions = Array.from({ length: 4 }, (_, i) => {
-      const a = i * Math.PI / 2; return new THREE.Vector3(Math.sin(a) * 0.105, Math.cos(a) * 0.105, 0.17);
-    });
+    this.boltPositions = wheelBoltPositions();
     for (const station of this.wheelStations.values()) {
-      station.bolts = this.boltPositions.map(p => cylinder(0.023, 0.045, metal.clone(), [p.x, p.y, p.z], station.wheel, 6));
-      station.bolts.forEach(bolt => { bolt.userData.inspectionPart = 'wheel-fastener'; });
+      station.bolts = createWheelBolts(station.wheel, this.boltPositions);
     }
     this.bolts = this.wheelStations.get('front-wheel-left').bolts;
     this.homeWheelPosition = this.activeWheel.position.clone();
