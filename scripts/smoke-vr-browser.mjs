@@ -1,8 +1,11 @@
 // Connects to a separate Chromium test profile; does not launch or install a browser.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
+import viteConfig from '../vite.config.js';
 
-const baseURL = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:5175';
+const baseURL = (
+  process.env.SMOKE_BASE_URL || new URL(viteConfig.base, 'http://127.0.0.1:5175').href
+).replace(/\/+$/, '');
 const debugURL = process.env.SMOKE_DEBUG_URL || 'http://127.0.0.1:9225';
 const pages = await (await fetch(`${debugURL}/json`)).json();
 const page = pages.find(candidate => candidate.type === 'page');
@@ -115,7 +118,7 @@ try {
     `,
   });
 
-  await send('Page.navigate', { url: baseURL });
+  await send('Page.navigate', { url: `${baseURL}/` });
   await waitFor(
     "document.querySelector('#home') && !document.querySelector('#home').classList.contains('hidden')",
   );

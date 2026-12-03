@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { BoxGeometry } from 'three';
+import viteConfig from '../vite.config.js';
 
 // Small self-contained GLB fixture exercises the real lazy parser without adding a production model.
 async function writeDetailFixture() {
@@ -48,7 +49,9 @@ async function writeDetailFixture() {
   geometry.dispose();
 }
 
-const baseURL = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:5175';
+const baseURL = (
+  process.env.SMOKE_BASE_URL || new URL(viteConfig.base, 'http://127.0.0.1:5175').href
+).replace(/\/+$/, '');
 const debugURL = process.env.SMOKE_DEBUG_URL || 'http://127.0.0.1:9225';
 const pages = await (await fetch(`${debugURL}/json`)).json();
 const page = pages.find(candidate => candidate.type === 'page');
@@ -117,7 +120,7 @@ try {
     deviceScaleFactor: 1,
     mobile: false,
   });
-  await send('Page.navigate', { url: baseURL });
+  await send('Page.navigate', { url: `${baseURL}/` });
   await waitFor(
     "document.querySelector('#home') && !document.querySelector('#home').classList.contains('hidden')",
   );
@@ -133,7 +136,7 @@ try {
 
   // Use the actual touch surface to aim at the practice car, click it and exercise the menu.
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
-  await send('Page.navigate', { url: baseURL });
+  await send('Page.navigate', { url: `${baseURL}/` });
   await waitFor(
     "document.querySelector('#home') && !document.querySelector('#home').classList.contains('hidden')",
   );
@@ -561,7 +564,10 @@ try {
     const { engine, inspection, vehicles } = smoke;
     inspection.close();
     const originalRoot = vehicles[0].root, parent = originalRoot.parent;
-    await inspection.open({ ...vehicles[0], inspectionModel: '/.browser-refactor/inspection-detail.glb' });
+    await inspection.open({
+      ...vehicles[0],
+      inspectionModel: ${JSON.stringify(`${baseURL}/.browser-refactor/inspection-detail.glb`)},
+    });
     const loaded = Boolean(inspection.ownedModel);
     let disposed = 0; inspection.ownedModel?.traverse(object => object.geometry?.addEventListener('dispose', () => disposed++));
     engine.renderer.render(inspection.scene, inspection.camera);

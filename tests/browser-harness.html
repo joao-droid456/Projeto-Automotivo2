@@ -20,9 +20,10 @@
       import '/src/ui/oil-change.css';
       import '/src/ui/inspection.css';
 
-      const config = await (await fetch('/data/workshop.json')).json();
-      const definition = await (await fetch('/data/assembly.json')).json();
-      const equipment = await (await fetch('/data/equipment.json')).json();
+      const base = import.meta.env.BASE_URL;
+      const config = await (await fetch(`${base}data/workshop.json`)).json();
+      const definition = await (await fetch(`${base}data/assembly.json`)).json();
+      const equipment = await (await fetch(`${base}data/equipment.json`)).json();
       const ui = new AppUI(document.querySelector('#app'));
       const engine = new Engine(ui.$('viewport'), config, { quality: 'medium', sensitivity: 1 }, () => {});
       for (const data of equipment) await engine.registry.register(data);

@@ -6,7 +6,7 @@ export default {
 
   plugins: [phonePairing()],
 
-  // O Vite 8.3.5 tenta consultar unidades de rede ao resolver caminhos reais no Windows.
+  // Mantém a resolução do projeto local independente de consultas às unidades de rede no Windows.
   resolve: { preserveSymlinks: process.platform === 'win32' },
 
   server: {

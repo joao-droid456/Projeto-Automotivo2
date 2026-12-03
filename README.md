@@ -68,7 +68,7 @@ npm run build
 npm run preview -- --host 0.0.0.0
 ```
 
-Esse endereço HTTP serve para o modo tradicional. WebXR e sensores de orientação normalmente exigem **HTTPS**. Encaminhe a prévia por um proxy HTTPS ou túnel confiável e abra esse endereço no celular. Mantenha o servidor de desenvolvimento em `localhost` enquanto usar o Vite 8.3.5. [Aviso de segurança do Vite](https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7)
+Esse endereço HTTP serve para o modo tradicional. WebXR e sensores de orientação normalmente exigem **HTTPS**. Encaminhe a prévia por um proxy HTTPS ou túnel confiável e abra esse endereço no celular.
 
 A implementação fica em `src/vr/`: `Compatibility` detecta suporte, `DeviceOrientationController` converte os sensores em pose, `StereoRenderer` desenha uma câmera por olho, `VRHUD` oferece recentralização e saída, `VRInput` reúne teclado/gamepad/toque e `VRManager` coordenada entrada, saída e restauração. `VRMovement` aplica locomoção relativa à cabeça com a colisão existente. O `Engine` mantém um único loop e o `Game` preserva o modo tradicional.
 
@@ -90,7 +90,7 @@ npm run test:browser        # regressão do modo tradicional
 npm run test:browser:vr     # entrada real, sensores simulados, estereoscopia e retorno
 ```
 
-Os smokes de navegador requerem Vite ativo e Chromium com depuração remota em um perfil de teste separado. As portas padrão são 5175 e 9225; configure `SMOKE_BASE_URL` e `SMOKE_DEBUG_URL` quando necessário. O smoke de VR usa eventos de orientação simulados e valida o modo celular em tela inteira, a estereoscopia Cardboard, recentralização, posição fixa sem entrada externa, movimento por teclado e restauração da câmera. O relatório é gravado em `.browser-refactor/vr-results.json`.
+Os smokes de navegador requerem o servidor de desenvolvimento ativo (`npm run dev -- --port 5175 --strictPort`) e Chromium com depuração remota na porta 9225, em um perfil de teste separado. Se for preciso alterar as URLs, inclua o caminho base da aplicação em `SMOKE_BASE_URL` (por padrão, `http://127.0.0.1:5175/Projeto-Automotivo2/`) e use `SMOKE_DEBUG_URL` para o endereço da depuração. O smoke de VR usa eventos de orientação simulados e valida o modo celular em tela inteira, a estereoscopia Cardboard, recentralização, posição fixa sem entrada externa, movimento por teclado e restauração da câmera. O relatório é gravado em `.browser-refactor/vr-results.json`.
 
 A validação automatizada não substitui testes em headset e celular reais: suporte WebXR real, permissões iOS/Android, botão Cardboard, conforto óptico, latência dos sensores, FPS e gamepad físico precisam ser conferidos no hardware de destino.
 
@@ -129,6 +129,12 @@ docs/              arquitetura, auditoria e guias das práticas
 **Atividade:** implemente regras testáveis em `education/`. Para serviço sequencial simples, acrescente uma definição em `ServiceActivity.jobs` e seus alvos/apresentação na sessão. Para prática diferente, crie uma sessão em `systems/` com `update` e `dispose`, coordenando regras, câmera e UI, e conecte-a em Game. As regras das outras atividades permanecem independentes. Consulte [montagem](docs/pratica-montagem.md) e [óleo](docs/troca-de-oleo.md).
 
 ## Verificação e restauração
+
+### Pendências da publicação de teste
+
+O Vite está fixado em 8.3.8 no manifesto e no lockfile. A instalação limpa e a auditoria de segurança (`npm audit`) ficaram bloqueadas pelo acesso ao registro npm. O lockfile foi atualizado com metadados públicos e ainda precisa ser confirmado por uma instalação limpa. A atualização de segurança não foi validada em execução neste ambiente.
+
+Na validação anterior, os 179 testes automatizados, lint e formatação passaram. O build passou com o Vite 8.3.5 que já estava instalado. O build com 8.3.8, os smokes completos de navegador/VR (depuração Chromium indisponível) e os testes em celular/headset reais permanecem pendentes. As rotas corrigidas dos smokes foram verificadas por HTTP. Esta publicação de teste não representa validação completa do projeto.
 
 Veja [relatório completo](docs/refatoracao.md) e [arquitetura](docs/arquitetura.md). Testes CPU e navegador headless não substituem conferência visual e medição no laboratório.
 
