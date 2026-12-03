@@ -2,10 +2,12 @@ services:
   - type: web
     name: projeto-automotivo
     runtime: node
+    branch: main
+    autoDeployTrigger: commit
     plan: free
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
-    healthCheckPath: /Projeto-Automotivo2/
+    healthCheckPath: /__oficina_status
     envVars:
       - key: NODE_VERSION
         value: "24"

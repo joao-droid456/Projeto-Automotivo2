@@ -19,6 +19,7 @@ test('Publicação serve o jogo e completa a sinalização no mesmo servidor', a
     await once(server, 'listening');
     const base = `http://127.0.0.1:${server.address().port}`;
     const home = await fetch(base);
+    assert.equal(home.headers.get('cache-control'), 'no-cache');
     assert.equal(home.url, `${base}/Projeto-Automotivo2/`);
     assert.equal(await home.text(), '<html>Oficina</html>');
     const script = await fetch(`${base}/Projeto-Automotivo2/game.js`);
@@ -26,6 +27,16 @@ test('Publicação serve o jogo e completa a sinalização no mesmo servidor', a
     assert.equal((await fetch(`${base}/package.json`)).status, 404);
     assert.equal((await fetch(`${base}/Projeto-Automotivo2/..%2fprivate.txt`)).status, 404);
     assert.equal((await fetch(`${base}/__oficina_pairing/create`)).status, 405);
+    const status = await fetch(`${base}/__oficina_status`);
+    assert.equal(status.status, 200);
+    assert.equal(status.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await status.json(), {
+      pairing: true,
+      commit: process.env.RENDER_GIT_COMMIT || null,
+    });
+    const statusHead = await fetch(`${base}/__oficina_status`, { method: 'HEAD' });
+    assert.equal(statusHead.status, 200);
+    assert.equal(await statusHead.text(), '');
     async function post(route, body) {
       const response = await fetch(`${base}/__oficina_pairing/${route}`, {
         method: 'POST',

@@ -45,6 +45,21 @@ export async function createProductionServer(directory = resolve(projectRoot, 'd
         response.writeHead(405, { Allow: 'GET, HEAD' }).end();
         return;
       }
+      if (pathname === '/__oficina_status') {
+        response.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        response.end(
+          request.method === 'HEAD'
+            ? undefined
+            : JSON.stringify({
+                pairing: true,
+                commit: process.env.RENDER_GIT_COMMIT || null,
+              }),
+        );
+        return;
+      }
       if (pathname === '/' || pathname === viteConfig.base.slice(0, -1)) {
         response.writeHead(302, { Location: viteConfig.base }).end();
         return;
@@ -62,6 +77,7 @@ export async function createProductionServer(directory = resolve(projectRoot, 'd
       response.writeHead(200, {
         'Content-Type': contentTypes[extname(filename)] || 'application/octet-stream',
         'X-Content-Type-Options': 'nosniff',
+        ...(extname(filename) === '.html' ? { 'Cache-Control': 'no-cache' } : {}),
       });
       if (request.method === 'HEAD') response.end();
       else await pipeline(createReadStream(filename), response);
