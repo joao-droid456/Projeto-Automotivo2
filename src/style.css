@@ -248,6 +248,23 @@ canvas {
   font-size: 22px;
 }
 
+.phone-view-controls button[hidden] {
+  display: none;
+}
+
+#phone-vr {
+  width: auto;
+  min-width: 44px;
+  padding: 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+#phone-vr[aria-pressed='true'] {
+  color: #f2c46d;
+  border-color: currentColor;
+}
+
 body.vr-active #hud,
 body.vr-active #home,
 body.vr-active #modal-backdrop,

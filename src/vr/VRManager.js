@@ -243,6 +243,20 @@ export class VRManager {
     this.hud.setStatus(text);
   }
 
+  setPhoneVR(enabled) {
+    if (!this.active || !['phone', 'cardboard'].includes(this.mode)) return false;
+    if (enabled && !this.support.canUseCardboard) return false;
+    if (!enabled && !this.support.canUsePhone) return false;
+    this.mode = enabled ? 'cardboard' : 'phone';
+    this.phoneSharing = false;
+    this.focusedHUD = null;
+    this.hud.setFocused(null);
+    this.hud.setVisible(enabled);
+    if (enabled) this.setStatus('VR · Tela dividida');
+    this.applyImmersivePixelRatio();
+    return true;
+  }
+
   setPhoneSharing(sharing) {
     if (this.mode !== 'phone') return;
     this.phoneSharing = sharing;

@@ -136,6 +136,16 @@ try {
   const phoneShot = await send('Page.captureScreenshot', { format: 'png' });
   await mkdir('.browser-refactor', { recursive: true });
   await writeFile('.browser-refactor/vr-phone.png', Buffer.from(phoneShot.data, 'base64'));
+  assert.equal(await evaluate("document.querySelector('#phone-vr').getAttribute('aria-pressed')"), 'false');
+  await evaluate("document.querySelector('#phone-vr').click()");
+  assert.equal(await evaluate("document.querySelector('#phone-vr').getAttribute('aria-pressed')"), 'true');
+  assert.equal(await evaluate("document.querySelector('#share-phone').hidden"), true);
+  const splitShot = await send('Page.captureScreenshot', { format: 'png' });
+  await writeFile('.browser-refactor/vr-phone-split.png', Buffer.from(splitShot.data, 'base64'));
+  await evaluate("document.querySelector('#phone-vr').click()");
+  assert.equal(await evaluate("document.querySelector('#phone-vr').getAttribute('aria-pressed')"), 'false');
+  assert.equal(await evaluate("document.querySelector('#share-phone').hidden"), false);
+  report.checks.push('Botão VR alterna tela dividida e visão única dentro do modo celular');
   await key('KeyR', 82, 'keyDown');
   await key('KeyR', 82, 'keyUp');
   await key('Escape', 27, 'keyDown');

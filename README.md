@@ -54,6 +54,8 @@ Entre em **Mexer no carro** (ou clique no carro didático) para abrir a janela e
 
 Na tela inicial do celular, **Modo celular · Olhar ao mover** usa a tela inteira e os sensores de orientação. No PC, use **Entrar na Oficina**. WebXR e Cardboard continuam disponíveis no código para testes.
 
+Dentro de **Olhar ao mover**, toque em **VR**, no canto superior direito, para dividir a tela em duas imagens, uma para cada olho. Use o celular na horizontal dentro de óculos do tipo Cardboard. Os sensores continuam controlando a direção do olhar. Toque em **Voltar** para retornar à visão única sem sair da sessão; **◎** centraliza a visão e **×** encerra o modo celular. A opção de compartilhar com o PC fica disponível na visão única.
+
 - **Celular:** exige HTTPS e sensores de orientação. A câmera acompanha o movimento do aparelho em **3DoF**, sem divisão estereoscópica. A posição do jogador permanece fixa quando não há teclado ou gamepad.
 - **WebXR:** exige HTTPS (ou `localhost`), navegador compatível e headset/controle compatíveis. A referência é `local-floor`; a posição é 6DoF quando o dispositivo e o navegador a oferecem.
 - **Cardboard:** exige HTTPS e sensores de orientação. A imagem é estereoscópica lado a lado, mas o rastreamento é somente de orientação (**3DoF**).

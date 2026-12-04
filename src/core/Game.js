@@ -119,6 +119,7 @@ export function createGame(root) {
 
       document.body.classList.add('vr-active');
       ui.$('phone-view-controls').hidden = false;
+      updatePhoneVRControls();
     } catch (error) {
       ui.toast(error.message || 'Não foi possível iniciar o VR.');
 
@@ -128,6 +129,18 @@ export function createGame(root) {
     } finally {
       vrBusy = false;
     }
+  }
+
+  function updatePhoneVRControls() {
+    const split = engine.vr.mode === 'cardboard';
+    const button = ui.$('phone-vr');
+    const label = split ? 'Voltar a olhar ao mover' : 'Ativar VR com tela dividida';
+    button.textContent = split ? 'Voltar' : 'VR';
+    button.setAttribute('aria-pressed', String(split));
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.disabled = !engine.vr.support?.canUseCardboard;
+    ui.$('share-phone').hidden = split;
   }
 
   const modeNames = {
@@ -806,6 +819,11 @@ export function createGame(root) {
       ui.bind('share-phone', () => pairPhone(true));
       ui.bind('phone-recenter', () => engine.vr.recenter());
       ui.bind('phone-exit', () => exitVR());
+      ui.bind('phone-vr', () => {
+        const split = engine.vr.mode !== 'cardboard';
+        closePhoneLink?.();
+        if (engine.vr.setPhoneVR(split)) updatePhoneVRControls();
+      });
 
       ui.bind('how', () => showHelp('home'));
       ui.bind('activities', showActivities);

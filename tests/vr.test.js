@@ -550,6 +550,87 @@ test('VRManager usa tela inteira e sensores no modo celular', async () => {
   manager.dispose();
 });
 
+test('alternar VR no celular preserva sensores e posição e muda a renderização por olho', async () => {
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(65, 2, 0.08, 100);
+  camera.position.set(2, 1.65, 3);
+  scene.add(camera);
+  const originalPosition = camera.position.clone();
+  const target = createVREnv();
+  const renderer = createVRRendererDouble();
+  const manager = new VRManager(
+    { scene, camera, renderer, config: { eyeHeight: 1.65 } },
+    {
+      target,
+      textureFactory: () => new Texture(),
+      support: { canUsePhone: true, canUseCardboard: true },
+    },
+  );
+  assert.equal(manager.setPhoneVR(true), false);
+  await manager.enter('phone');
+  target.dispatch('deviceorientation', orientationEvent(45));
+  manager.update(1 / 60);
+  const pose = camera.quaternion.clone();
+  const rigPosition = manager.rig.position.clone();
+  manager.setPhoneSharing(true);
+
+  assert.equal(manager.setPhoneVR(true), true);
+  assert.equal(manager.mode, 'cardboard');
+  assert.equal(manager.orientation.enabled, true);
+  assert.ok(camera.quaternion.equals(pose));
+  assert.ok(manager.rig.position.equals(rigPosition));
+  assert.equal(manager.phoneSharing, false);
+  assert.equal(renderer.pixelRatio, 1.25);
+  assert.equal(manager.hud.root.visible, true);
+  renderer.calls.length = 0;
+  manager.render(scene, camera);
+  const eyes = renderer.calls.filter(call => call[0] === 'render');
+  assert.equal(eyes.length, 2);
+  assert.notEqual(eyes[0][2], eyes[1][2]);
+  const before = camera.quaternion.clone();
+  target.dispatch('deviceorientation', orientationEvent(90));
+  manager.update(1 / 60);
+  assert.ok(camera.quaternion.angleTo(before) > 0.001);
+
+  manager.focusedHUD = 'exit';
+  assert.equal(manager.setPhoneVR(false), true);
+  assert.equal(manager.mode, 'phone');
+  assert.equal(manager.hud.root.visible, false);
+  assert.equal(manager.focusedHUD, null);
+  assert.equal(manager.orientation.enabled, true);
+  renderer.calls.length = 0;
+  manager.render(scene, camera);
+  assert.equal(renderer.calls.filter(call => call[0] === 'render').length, 1);
+  assert.equal(renderer.calls.find(call => call[0] === 'render')[2], camera);
+  // A restauração também funciona quando a sessão termina com a tela dividida ativa.
+  manager.setPhoneVR(true);
+  await manager.exit();
+  assert.ok(camera.position.equals(originalPosition));
+  assert.equal(camera.parent, scene);
+  assert.equal(manager.hud.root.visible, false);
+  assert.equal(manager.orientation.enabled, false);
+  assert.equal(renderer.pixelRatio, 2);
+  manager.dispose();
+});
+
+test('alternar VR respeita a disponibilidade de Cardboard', async () => {
+  const scene = new Scene();
+  const camera = new PerspectiveCamera();
+  const manager = new VRManager(
+    { scene, camera, renderer: createVRRendererDouble(), config: { eyeHeight: 1.65 } },
+    {
+      target: createVREnv(),
+      textureFactory: () => new Texture(),
+      support: { canUsePhone: true, canUseCardboard: false },
+    },
+  );
+  await manager.enter('phone');
+  assert.equal(manager.setPhoneVR(true), false);
+  assert.equal(manager.mode, 'phone');
+  assert.equal(manager.hud.root.visible, false);
+  manager.dispose();
+});
+
 test('VRManager rejeita o modo celular quando os sensores não estão disponíveis', async () => {
   const scene = new Scene();
   const camera = new PerspectiveCamera();
