@@ -232,7 +232,7 @@ try {
     const originalRender = engine.renderer.render.bind(engine.renderer);
     engine.renderer.render = (scene, camera) => {
       const viewport = engine.renderer.getViewport(new smoke.THREE.Vector4());
-      renders.push({ x: viewport.x, width: viewport.z, camera });
+      if (scene === engine.scene) renders.push({ x: viewport.x, width: viewport.z, camera });
       originalRender(scene, camera);
     };
     vr.render(engine.scene, engine.camera);
@@ -240,6 +240,17 @@ try {
     const stereo = renders.length === 2 && renders[0].x === 0 && renders[1].x > 0
       && Math.abs(renders[0].width - renders[1].width) < 0.001
       && renders[0].camera !== renders[1].camera;
+    const gl = engine.renderer.getContext();
+    const width = gl.drawingBufferWidth;
+    const height = gl.drawingBufferHeight;
+    const pixel = new Uint8Array(4);
+    const blackAt = (x, y) => {
+      gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return pixel[0] < 3 && pixel[1] < 3 && pixel[2] < 3;
+    };
+    const lensMask = blackAt(1, 1) && blackAt(width - 2, height - 2)
+      && blackAt(Math.floor(width / 2), Math.floor(height / 2))
+      && blackAt(1, Math.floor(height / 2));
 
     await vr.exit();
     return {
@@ -249,6 +260,7 @@ try {
       fixed,
       moved,
       stereo,
+      lensMask,
       renderCount: renders.length,
       restoredParent: engine.camera.parent === originalParent,
       restoredPosition: engine.camera.position.distanceTo(originalPosition) < 1e-8,
@@ -262,6 +274,7 @@ try {
     fixed: true,
     moved: true,
     stereo: true,
+    lensMask: true,
     renderCount: 2,
     restoredParent: true,
     restoredPosition: true,

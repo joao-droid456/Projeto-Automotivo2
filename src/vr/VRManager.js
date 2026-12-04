@@ -284,5 +284,6 @@ export class VRManager {
     this.exit();
     this.input.dispose();
     this.hud.dispose();
+    this.stereo.dispose();
   }
 }

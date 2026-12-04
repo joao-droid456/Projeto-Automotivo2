@@ -59,6 +59,7 @@ Dentro de **Olhar ao mover**, toque em **VR**, no canto superior direito, para d
 - **Celular:** exige HTTPS e sensores de orientação. A câmera acompanha o movimento do aparelho em **3DoF**, sem divisão estereoscópica. A posição do jogador permanece fixa quando não há teclado ou gamepad.
 - **WebXR:** exige HTTPS (ou `localhost`), navegador compatível e headset/controle compatíveis. A referência é `local-floor`; a posição é 6DoF quando o dispositivo e o navegador a oferecem.
 - **Cardboard:** exige HTTPS e sensores de orientação. A imagem é estereoscópica lado a lado, mas o rastreamento é somente de orientação (**3DoF**).
+- **Visor VR:** cada olho recebe uma câmera própria e uma abertura circular com bordas pretas suaves. Os cantos, as extremidades e a separação central ficam escuros, como em um visor para óculos de celular. A máscara acompanha o tamanho da tela e só é aplicada no modo VR; não inclui calibração óptica específica das lentes de cada modelo de óculos.
 - **Controles:** mover o celular ou óculos orienta a câmera; **R** ou botão B do gamepad recentraliza; **E**, toque na tela ou gatilho do controle interage; **Esc** ou Start sai. Com teclado/gamepad, **WASD/setas** movem o jogador na direção da cabeça; **Shift** corre.
 - **Celular:** o jogo solicita orientação horizontal e tela cheia, respeitando as áreas seguras. Não é necessário conectar o celular ao computador.
 - **Painéis:** janelas de inspeção, bancada, óleo e reparos dependem do DOM e são abertas somente após sair do modo imersivo. A posição e o estado da oficina são preservados.

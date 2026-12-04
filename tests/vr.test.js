@@ -267,20 +267,26 @@ test('renderização estéreo usa duas câmeras e viewports independentes e rest
   const scene = new Scene();
   const stereo = new StereoRenderer(renderer);
   stereo.render(scene, camera);
-  const renders = renderer.calls.filter(call => call[0] === 'render');
+  const renders = renderer.calls.filter(call => call[0] === 'render' && call[1] === scene);
   assert.equal(renders.length, 2);
   assert.equal(renders[0][2], stereo.stereo.cameraL);
   assert.equal(renders[1][2], stereo.stereo.cameraR);
   assert.notEqual(renders[0][2].projectionMatrix, renders[1][2].projectionMatrix);
-  assert.deepEqual(renderer.calls.filter(call => call[0] === 'viewport').slice(-3), [
+  assert.deepEqual(renderer.calls.filter(call => call[0] === 'viewport').slice(-4), [
     ['viewport', 0, 0, 600, 800],
     ['viewport', 600, 0, 600, 800],
+    ['viewport', 0, 0, 1200, 800],
     ['viewport', 0, 0, 1200, 800],
   ]);
   assert.equal(renderer.autoClear, true);
   assert.equal(renderer.scissorTest, false);
-  assert.deepEqual(shadowUpdates, [true, false]);
+  assert.deepEqual(shadowUpdates, [true, false, false]);
   assert.equal(renderer.shadowMap.autoUpdate, true);
+  const lastRender = renderer.calls.filter(call => call[0] === 'render').at(-1);
+  assert.equal(lastRender[1], stereo.maskScene);
+  assert.equal(lastRender[2], stereo.maskCamera);
+  assert.equal(stereo.maskMaterial.uniforms.eyeAspect.value, 600 / 800);
+  stereo.dispose();
 });
 
 test('renderização estéreo ajusta a separação dos olhos sem alterar a câmera principal', () => {
@@ -295,6 +301,44 @@ test('renderização estéreo ajusta a separação dos olhos sem alterar a câme
   assert.equal(stereo.stereo.eyeSep, 0.072);
   assert.equal(camera.position.x, 0);
   assert.ok(stereo.stereo.cameraL.projectionMatrix.equals(left) === false);
+  stereo.dispose();
+});
+
+test('máscara VR acompanha a rotação da tela e restaura o renderizador mesmo se falhar', () => {
+  const renderer = createRendererDouble();
+  let width = 844;
+  let height = 390;
+  renderer.getSize = target => target.set(width, height);
+  renderer.scissorTest = true;
+  renderer.shadowMap = { enabled: true, autoUpdate: true };
+  const stereo = new StereoRenderer(renderer);
+  const camera = new PerspectiveCamera(65, width / height, 0.08, 100);
+  const scene = new Scene();
+  stereo.render(scene, camera);
+  assert.equal(stereo.maskMaterial.uniforms.eyeAspect.value, 422 / 390);
+  [width, height] = [height, width];
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  renderer.render = currentScene => {
+    if (currentScene === stereo.maskScene) throw new Error('falha na máscara');
+  };
+  assert.throws(() => stereo.render(scene, camera), /falha na máscara/);
+  assert.equal(stereo.maskMaterial.uniforms.eyeAspect.value, 195 / 844);
+  assert.equal(renderer.scissorTest, true);
+  assert.equal(renderer.autoClear, true);
+  assert.equal(renderer.shadowMap.autoUpdate, true);
+  assert.deepEqual(renderer.calls.filter(call => call[0] === 'viewport').at(-1), [
+    'viewport',
+    0,
+    0,
+    1200,
+    800,
+  ]);
+  let disposed = 0;
+  stereo.mask.geometry.addEventListener('dispose', () => disposed++);
+  stereo.maskMaterial.addEventListener('dispose', () => disposed++);
+  stereo.dispose();
+  assert.equal(disposed, 2);
 });
 
 test('HUD VR acompanha a câmera, atualiza status e destaca o botão focado', () => {
@@ -584,7 +628,7 @@ test('alternar VR no celular preserva sensores e posição e muda a renderizaç�
   assert.equal(manager.hud.root.visible, true);
   renderer.calls.length = 0;
   manager.render(scene, camera);
-  const eyes = renderer.calls.filter(call => call[0] === 'render');
+  const eyes = renderer.calls.filter(call => call[0] === 'render' && call[1] === scene);
   assert.equal(eyes.length, 2);
   assert.notEqual(eyes[0][2], eyes[1][2]);
   const before = camera.quaternion.clone();
