@@ -142,6 +142,19 @@ try {
   await writeFile('.browser-refactor/vr-phone.png', Buffer.from(phoneShot.data, 'base64'));
   assert.equal(await evaluate("document.querySelector('#phone-vr').getAttribute('aria-pressed')"), 'false');
   await evaluate("document.querySelector('#phone-vr').click()");
+  await evaluate(`(() => {
+    const open = document.querySelector('.viewer-alignment[open]');
+    if (!open) document.querySelector('#phone-align').click();
+    const form = document.querySelector('.viewer-alignment form');
+    form.elements.spacing.value = '-150';
+    form.elements.spacing.dispatchEvent(new Event('input'));
+    form.requestSubmit();
+  })()`);
+  assert.equal(await evaluate("document.querySelector('.viewer-alignment[open]') === null"), true);
+  assert.equal(
+    await evaluate("JSON.parse(localStorage.getItem('oficina.mobile-vr.viewer.v1')).screenWidth"),
+    0.15,
+  );
   assert.equal(await evaluate("document.querySelector('#phone-vr').getAttribute('aria-pressed')"), 'true');
   assert.equal(await evaluate("document.querySelector('#share-phone').hidden"), true);
   assert.equal(await evaluate("document.querySelector('#phone-swap-eyes').hidden"), false);
@@ -296,7 +309,7 @@ try {
         gl.RGBA, gl.UNSIGNED_BYTE, pixel);
       return [...pixel];
     };
-    let correctEyes, swappedEyes;
+    let correctEyes, swappedEyes, alignmentMarks;
     try {
       engine.renderer.render = (scene, camera) => {
         if (scene === colorScene) colorScene.background.set(camera === vr.stereo.stereo.cameraL ? '#ff0000' : '#0000ff');
@@ -309,8 +322,22 @@ try {
       vr.stereo.render(colorScene, engine.camera);
       a = readEye(0.25); b = readEye(0.75);
       swappedEyes = a[2] > 150 && a[0] < 5 && b[0] > 150 && b[2] < 5;
+      vr.stereo.configure({ screenWidth: 0.15 });
+      vr.stereo.setCalibration(true);
+      vr.stereo.render(colorScene, engine.camera);
+      // Eixos em 30% e 70%: lentes a 60 mm numa tela de 150 mm.
+      const leftX = Math.round(width * 0.3), rightX = Math.round(width * 0.7);
+      const centerY = Math.floor(height / 2);
+      const delta = Math.max(2, Math.round(width * 0.042 * 0.035 / 0.15));
+      const lit = (x, y) => {
+        gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return Math.min(pixel[0], pixel[1], pixel[2]) > 100;
+      };
+      alignmentMarks = lit(leftX, centerY + delta) && blackAt(leftX + delta, centerY)
+        && lit(rightX + delta, centerY) && blackAt(rightX, centerY + delta);
     } finally {
       engine.renderer.render = originalRender;
+      vr.stereo.setCalibration(false);
       vr.stereo.setEyesSwapped(false);
       vr.stereo.configure(savedProfile);
     }
@@ -326,6 +353,7 @@ try {
       lensMask,
       correctEyes,
       swappedEyes,
+      alignmentMarks,
       renderCount: renders.length,
       restoredParent: engine.camera.parent === originalParent,
       restoredPosition: engine.camera.position.distanceTo(originalPosition) < 1e-8,
@@ -342,6 +370,7 @@ try {
     lensMask: true,
     correctEyes: true,
     swappedEyes: true,
+    alignmentMarks: true,
     renderCount: 2,
     restoredParent: true,
     restoredPosition: true,

@@ -63,12 +63,14 @@ export function screenToEyeUV(optics, profile, u, v) {
   return [(x * factor + left) / (left + right), (y * factor + bottom) / (bottom + top)];
 }
 const storageKey = 'oficina.mobile-vr.viewer.v1';
-export function loadViewerProfile(storage) {
+export function loadViewerProfile(storage, fallback = DEFAULT_VIEWER_PROFILE) {
   try {
-    return normalizeViewerProfile(JSON.parse(storage?.getItem(storageKey) || '{}'));
+    const saved = JSON.parse(storage?.getItem(storageKey) || 'null');
+    if (Number.isFinite(saved?.screenWidth)) return normalizeViewerProfile(saved);
   } catch {
-    return normalizeViewerProfile();
+    /* Perfil ausente, inválido ou inacessível. */
   }
+  return fallback && normalizeViewerProfile(fallback);
 }
 export function saveViewerProfile(storage, profile) {
   try {

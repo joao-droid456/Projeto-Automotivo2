@@ -28,7 +28,11 @@ O tamanho de cada target é limitado a 1536 pixels por dimensão e aproximadamen
 
 O perfil inicial é **genérico**, com IPD de 64 mm e coeficientes radiais zero. Suas medidas de tela e lentes são valores de partida editáveis, não uma identificação automática do celular. O navegador não informa de forma confiável a largura física da tela. Sem modelo, medidas ou parâmetros do fabricante, não é possível afirmar calibração óptica exata.
 
-**Ajustar óculos VR** permite informar medidas em milímetros e salvar o perfil localmente. IPD e distância entre lentes são campos distintos: o primeiro define o par de câmeras; o segundo define os centros ópticos na tela. A grade angular ajuda a conferir a fusão da cruz e o alinhamento; ela não substitui os dados das lentes. A inversão dos olhos fica disponível para diagnóstico, desligada por padrão. Esta implementação não inclui leitor de QR Code Cardboard nem correção cromática por canal.
+**Ajustar óculos VR** permite informar as medidas em milímetros. O IPD define a distância entre as câmeras. O espaçamento físico das lentes e a largura da tela determinam onde cada eixo óptico aparece na tela.
+
+**Alinhar lentes** abre automaticamente ao entrar no visor sem perfil salvo. O compositor desenha um anel com um traço vertical à esquerda e outro com traço horizontal à direita. O controle altera a largura efetiva da área iluminada no perfil usando a distância entre lentes informada. A prévia usa as mesmas coordenadas da oficina. Em uma tela de 150 mm com lentes separadas por 64 mm, assumir uma tela de 120 mm produz centros separados por 80 mm. Ajustar a largura para 150 mm reduz essa separação para 64 mm. A distância virtual entre as câmeras continua definida pelo IPD.
+
+Com o celular deitado fora do visor, compare a distância entre os centros dos anéis com a distância entre os centros das lentes. Encaixe o celular e confira o resultado. Cada olho vê seu traço, e os dois olhos juntos devem ver uma cruz dentro de um anel. Se um olho sozinho vê os dois traços, confira a centralização do celular e a divisória entre as lentes. Salvar aplica o perfil à oficina e tenta gravá-lo no navegador. Pular ou cancelar descarta a prévia.
 
 Faça a calibração na mesma apresentação usada nos óculos. Barras do navegador e mudanças de tela cheia alteram a área renderizada e podem exigir novo ajuste vertical, especialmente em navegadores iOS que não oferecem tela cheia para a página.
 
@@ -60,6 +64,12 @@ Antes de considerar conforto e compatibilidade aprovados, é necessário testar 
 - Servidor de produção local verificado por HTTP: HTML com revalidação, JavaScript compilado contendo os controles novos, `version.json` com `mobile-vr-optics-v2` e status do servidor retornando 200.
 - `npm run test:browser:vr`: **não aprovado/não executou os ensaios de GPU**, pois a conexão com o Chromium de depuração falhou com `ECONNREFUSED 127.0.0.1:9225`. A tentativa de iniciar um navegador de teste não disponibilizou essa porta. Não foi produzida uma nova captura validada desta versão.
 - Nenhum resultado de celular, headset físico, conforto, latência, FPS ou compatibilidade Android/iOS real foi declarado aprovado. As alterações não foram enviadas ao GitHub nem publicadas no Render nesta execução.
+
+### Verificação do alinhamento ao vivo
+
+A suíte com o ajuste interativo passou nos 203 testes, incluindo prévia, cancelamento, persistência e posição dos eixos na imagem da oficina. Build, ESLint e verificação de formatação passaram. Um ensaio separado compilou o shader do compositor em EGL/OpenGL ES com ANGLE na Intel UHD 630 e leu os pixels de uma superfície de 800 × 400. Com texturas vermelha e azul, as cores ficaram nos lados correspondentes e o centro ficou preto. Com o alvo de alinhamento ativo, o traço vertical apareceu à esquerda e o horizontal à direita nas duas larguras testadas. Com 150 mm em vez de 120 mm, os centros passaram dos pixels 187 e 613 para 229 e 571.
+
+O teste completo do navegador continuou bloqueado pela conexão recusada na porta 9225. A fusão no headset físico e a versão publicada no Render ainda precisam de confirmação no aparelho.
 
 ## Referências primárias consultadas
 

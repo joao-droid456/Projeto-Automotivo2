@@ -32,6 +32,7 @@ export class AppUI {
         <button id="phone-vr" type="button" aria-label="Ativar VR com tela dividida" aria-pressed="false" title="Ativar VR com tela dividida">VR</button>
         <button id="phone-swap-eyes" type="button" hidden aria-label="Inverter imagens dos olhos" aria-pressed="false" title="Inverter imagens dos olhos">⇄</button>
         <button id="phone-viewer-settings" type="button" hidden aria-label="Ajustar óculos VR" title="Ajustar óculos VR">⚙</button>
+        <button id="phone-align" type="button" hidden>Alinhar lentes</button>
         <button id="phone-recenter" type="button" aria-label="Centralizar visão" title="Centralizar visão">◎</button>
         <button id="share-phone" type="button" aria-label="Compartilhar com o PC" title="Compartilhar com o PC">↗</button>
         <button id="phone-exit" type="button" aria-label="Sair do modo celular" title="Sair do modo celular">×</button>

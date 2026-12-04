@@ -80,13 +80,15 @@ export class StereoRenderer {
           vec2 inside = step(vec2(0.0), sourceUV) * step(sourceUV, vec2(1.0));
           float visible = edge * inside.x * inside.y;
           vec2 safeUV = clamp(sourceUV, vec2(0.001), vec2(0.999));
-          gl_FragColor = sourceLeft ? texture2D(leftImage, safeUV) : texture2D(rightImage, safeUV);
           if (calibration) {
-            vec2 grid = abs(fract(warped * 5.0 + 0.5) - 0.5);
-            float lines = 1.0 - smoothstep(0.006, 0.014, min(grid.x, grid.y));
-            float cross = 1.0 - smoothstep(0.003, 0.008, min(abs(warped.x), abs(warped.y)));
-            gl_FragColor = vec4(mix(vec3(0.015), vec3(0.25, 0.7, 0.9), lines), 1.0);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), cross);
+            // Uma marca única por lente evita fundir acidentalmente linhas vizinhas da grade.
+            float ring = 1.0 - smoothstep(0.002, 0.006, abs(length(warped) - 0.085));
+            vec2 bar = left ? warped : warped.yx;
+            float line = (1.0 - smoothstep(0.002, 0.005, abs(bar.x))) *
+                         (1.0 - smoothstep(0.052, 0.057, abs(bar.y)));
+            gl_FragColor = vec4(vec3(max(ring, line)), 1.0);
+          } else {
+            gl_FragColor = sourceLeft ? texture2D(leftImage, safeUV) : texture2D(rightImage, safeUV);
           }
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

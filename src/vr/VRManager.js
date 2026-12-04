@@ -60,7 +60,9 @@ export class VRManager {
       /* Armazenamento pode estar bloqueado. */
     }
     this.storage = storage;
-    this.stereo = new StereoRenderer(this.renderer, { profile: loadViewerProfile(storage) });
+    const profile = loadViewerProfile(storage, null);
+    this.hasViewerProfile = Boolean(profile);
+    this.stereo = new StereoRenderer(this.renderer, { profile: profile || {} });
     this.menuNeedsAnchor = false;
     this.lastTrackingMessage = null;
     this.entryToken = 0;
@@ -354,6 +356,7 @@ export class VRManager {
 
   configureViewer(profile) {
     this.stereo.configure(profile);
+    this.hasViewerProfile = true;
     saveViewerProfile(this.storage, this.stereo.profile);
   }
 

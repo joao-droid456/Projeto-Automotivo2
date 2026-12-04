@@ -1,5 +1,59 @@
 import { DEFAULT_VIEWER_PROFILE } from './ViewerProfile.js';
 
+export function openViewerAlignment(vr, onClose) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'viewer-alignment';
+  dialog.setAttribute('aria-label', 'Alinhar lentes');
+  dialog.innerHTML = `
+    <p class="alignment-landscape">Iguale a distância entre os anéis à distância entre as lentes. Pelos óculos, você deve ver um único anel com uma cruz.</p>
+    <p class="alignment-portrait">Gire o celular para a horizontal para alinhar as lentes.</p>
+    <form><label>Aproximar <input name="spacing" type="range" min="-180" max="-95" step="0.5"
+      aria-label="Espaçamento entre os anéis"> Afastar</label>
+      <button type="submit">Salvar alinhamento</button><button type="button">Pular</button>
+    </form>`;
+  const original = vr.stereo.profile;
+  const form = dialog.querySelector('form');
+  const slider = form.elements.spacing;
+  // A separação exibida é larguraEmPixels * distânciaEntreLentes / larguraFísica.
+  // Um valor maior no controle reduz a largura física estimada e afasta os anéis.
+  slider.value = -original.screenWidth * 1000;
+  const describeSpacing = () => {
+    const fraction = vr.stereo.profile.lensSeparation / vr.stereo.profile.screenWidth;
+    slider.setAttribute('aria-valuetext', `${Math.round(fraction * 100)}% da largura da tela`);
+  };
+  describeSpacing();
+  slider.addEventListener('input', () => {
+    vr.stereo.configure({ screenWidth: -slider.valueAsNumber / 1000 });
+    describeSpacing();
+  });
+  let closed = false;
+  const close = (save = false) => {
+    if (closed) return;
+    closed = true;
+    if (save) vr.configureViewer(vr.stereo.profile);
+    else vr.stereo.configure(original);
+    vr.stereo.setCalibration(false);
+    vr.input.setActive(vr.active);
+    dialog.close();
+    dialog.remove();
+    onClose();
+  };
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (dialog.clientWidth > dialog.clientHeight) close(true);
+  });
+  dialog.querySelector('button[type="button"]').addEventListener('click', () => close());
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    close();
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  vr.input.setActive(false);
+  vr.stereo.setCalibration(true);
+  return () => close();
+}
+
 export function openViewerSettings(vr, onClose = () => {}) {
   const dialog = document.createElement('dialog');
   dialog.className = 'viewer-settings';
@@ -21,10 +75,10 @@ export function openViewerSettings(vr, onClose = () => {}) {
         <label>Limite angular por lado (graus)<input name="maxFov" type="number" min="30" max="55" step="1" required></label>
         <label class="viewer-checkbox"><input name="swapped" type="checkbox"> Inverter olhos (somente diagnóstico)</label>
       </details>
-      <p>Na grade, a cruz central deve se unir em uma imagem. Os ajustes ficam salvos quando o navegador permite.</p>
+      <p>No teste de alinhamento, o olho esquerdo vê um traço vertical e o direito vê um horizontal. Juntos, eles formam uma cruz dentro de um único anel.</p>
       <div class="viewer-actions">
         <button type="submit" value="apply">Aplicar e ver oficina</button>
-        <button type="submit" value="grid">Aplicar e ver grade</button>
+        <button type="submit" value="align">${vr.mode === 'cardboard' ? 'Aplicar e alinhar lentes' : 'Salvar e alinhar ao entrar no VR'}</button>
         <button type="button" data-reset>Restaurar perfil genérico</button>
         <button type="button" data-close>Cancelar</button>
       </div>
@@ -48,12 +102,12 @@ export function openViewerSettings(vr, onClose = () => {}) {
   fill(vr.stereo.profile);
   form.elements.swapped.checked = vr.stereo.eyesSwapped;
   let closed = false;
-  const close = () => {
+  const close = (align = false) => {
     if (closed) return;
     closed = true;
     dialog.close();
     dialog.remove();
-    onClose();
+    onClose(align);
   };
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -63,14 +117,13 @@ export function openViewerSettings(vr, onClose = () => {}) {
       profile[name] = form.elements[name].valueAsNumber / factor;
     vr.configureViewer(profile);
     vr.stereo.setEyesSwapped(form.elements.swapped.checked);
-    vr.stereo.setCalibration(event.submitter?.value === 'grid');
-    close();
+    close(event.submitter?.value === 'align');
   });
   dialog.querySelector('[data-reset]').addEventListener('click', () => {
     fill(DEFAULT_VIEWER_PROFILE);
     form.elements.swapped.checked = false;
   });
-  dialog.querySelector('[data-close]').addEventListener('click', close);
+  dialog.querySelector('[data-close]').addEventListener('click', () => close());
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
     close();

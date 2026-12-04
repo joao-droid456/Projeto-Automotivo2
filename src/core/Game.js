@@ -18,7 +18,7 @@ import { openPhoneLink } from '../vr/PhoneLink.js';
 import { CarRepairTool } from '../systems/CarRepairTool.js';
 import { GRAPHICS_PRESETS, graphicsPreset } from '../graphics/QualityPresets.js';
 import { isGameplayKeyEvent } from '../utils/KeyboardInput.js';
-import { openViewerSettings } from '../vr/ViewerSettings.js';
+import { openViewerAlignment, openViewerSettings } from '../vr/ViewerSettings.js';
 import '../ui/oil-change.css';
 import '../ui/inspection.css';
 import '../ui/driving.css';
@@ -55,6 +55,8 @@ export function createGame(root) {
   let vrBusy = false;
   let closePhoneLink;
   let closeViewerSettings;
+  let alignmentOffered = false;
+  let alignmentRequested = false;
   let suppressVRPause = false;
 
   const setHint = text => {
@@ -147,11 +149,22 @@ export function createGame(root) {
     button.disabled = !engine.vr.support?.canUseCardboard;
     ui.$('share-phone').hidden = split;
     ui.$('phone-viewer-settings').hidden = !split;
+    ui.$('phone-align').hidden = !split;
     const swap = ui.$('phone-swap-eyes');
     swap.hidden = !split;
     swap.setAttribute('aria-pressed', String(engine.vr.stereo.eyesSwapped));
     swap.title = engine.vr.stereo.eyesSwapped ? 'Restaurar ordem dos olhos' : 'Inverter imagens dos olhos';
     swap.setAttribute('aria-label', swap.title);
+    if (split && (alignmentRequested || (!alignmentOffered && !engine.vr.hasViewerProfile))) alignViewer();
+  }
+
+  function alignViewer() {
+    if (engine.vr.mode !== 'cardboard' || closeViewerSettings) return;
+    alignmentOffered = true;
+    alignmentRequested = false;
+    closeViewerSettings = openViewerAlignment(engine.vr, () => {
+      closeViewerSettings = undefined;
+    });
   }
 
   const modeNames = {
@@ -795,13 +808,15 @@ export function createGame(root) {
       ui.bind('enter', () => enter('free'));
       const viewerSettings = () => {
         closeViewerSettings?.();
-        closeViewerSettings = openViewerSettings(engine.vr, () => {
+        closeViewerSettings = openViewerSettings(engine.vr, align => {
           closeViewerSettings = undefined;
+          if (align) alignmentRequested = true;
           updatePhoneVRControls();
         });
       };
       ui.bind('viewer-settings', viewerSettings);
       ui.bind('phone-viewer-settings', viewerSettings);
+      ui.bind('phone-align', alignViewer);
 
       for (const [id, viewMode] of [
         ['enter-vr', 'phone'],

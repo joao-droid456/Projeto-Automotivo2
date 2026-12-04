@@ -11,6 +11,8 @@ import {
 } from '../src/vr/ViewerProfile.js';
 import { StereoRenderer } from '../src/vr/StereoRenderer.js';
 import { DeviceOrientationController } from '../src/vr/DeviceOrientationController.js';
+import { openViewerAlignment } from '../src/vr/ViewerSettings.js';
+import { VRManager } from '../src/vr/VRManager.js';
 
 const close = (actual, expected, epsilon = 1e-8) =>
   assert.ok(Math.abs(actual - expected) < epsilon, `${actual} != ${expected}`);
@@ -30,6 +32,7 @@ test('perfil inválido ou armazenamento bloqueado preserva valores finitos e lim
     },
   };
   assert.deepEqual(loadViewerProfile(blocked), DEFAULT_VIEWER_PROFILE);
+  assert.equal(loadViewerProfile(blocked, null), null);
   assert.equal(saveViewerProfile(blocked, profile), false);
   let stored;
   const storage = {
@@ -40,6 +43,60 @@ test('perfil inválido ou armazenamento bloqueado preserva valores finitos e lim
   };
   assert.equal(saveViewerProfile(storage, profile), true);
   assert.deepEqual(loadViewerProfile(storage), profile);
+});
+
+test('o alinhamento ao vivo corrige a distância física na oficina e só salva ao confirmar na horizontal', t => {
+  const previous = globalThis.document;
+  const { Event } = globalThis;
+  const slider = Object.assign(new EventTarget(), { setAttribute() {} });
+  const form = Object.assign(new EventTarget(), { elements: { spacing: slider } });
+  const skip = new EventTarget();
+  const dialog = Object.assign(new EventTarget(), {
+    clientWidth: 900, clientHeight: 400, setAttribute() {}, showModal() {}, close() {}, remove() {},
+    querySelector: selector => (selector === 'form' ? form : skip),
+  });
+  globalThis.document = { body: { append() {} }, createElement: () => dialog };
+  const stereo = new StereoRenderer({});
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+    stereo.dispose();
+  });
+  const saved = new Map();
+  const vr = {
+    active: true, stereo, input: { setActive(active) { this.active = active; } },
+    storage: { setItem: (key, value) => saved.set(key, value), getItem: key => saved.get(key) },
+    configureViewer: VRManager.prototype.configureViewer,
+  };
+  const camera = new PerspectiveCamera();
+  const separationMm = () => {
+    stereo.updateEyes(camera, 900, 400);
+    const { leftCenter, rightCenter } = stereo.compositeMaterial.uniforms;
+    return ((1 + rightCenter.value.x - leftCenter.value.x) / 2) * 150;
+  };
+  close(separationMm(), 80);
+  for (const save of [false, true]) {
+    let closed = 0;
+    const dismiss = openViewerAlignment(vr, () => { closed++; });
+    assert.equal(vr.input.active, false);
+    slider.valueAsNumber = -150;
+    slider.dispatchEvent(new Event('input'));
+    close(separationMm(), 64);
+    close(stereo.stereo.cameraL.position.distanceTo(stereo.stereo.cameraR.position), 0.064);
+    assert.equal(saved.size, 0);
+    dialog.clientHeight = 1000;
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    assert.equal(closed, 0);
+    dialog.clientHeight = 400;
+    if (save) form.dispatchEvent(new Event('submit', { cancelable: true }));
+    else skip.dispatchEvent(new Event('click'));
+    dismiss();
+    assert.equal(closed, 1);
+    assert.equal(vr.input.active, true);
+    assert.equal(stereo.compositeMaterial.uniforms.calibration.value, false);
+    close(separationMm(), save ? 64 : 80);
+  }
+  close(loadViewerProfile(vr.storage).screenWidth, 0.15);
 });
 
 test('a projeção e o compositor usam o mesmo eixo óptico em ambos os olhos', () => {
