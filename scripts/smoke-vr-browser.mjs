@@ -123,6 +123,10 @@ try {
     "document.querySelector('#home') && !document.querySelector('#home').classList.contains('hidden')",
   );
   assert.equal(await evaluate("getComputedStyle(document.querySelector('#enter-vr')).display"), 'none');
+  assert.equal(
+    await evaluate("getComputedStyle(document.querySelector('#enter-cardboard')).display"),
+    'none',
+  );
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await send('Page.reload');
   await waitFor("document.querySelector('#enter-vr') && !document.querySelector('#enter-vr').disabled");
@@ -156,6 +160,34 @@ try {
     true,
   );
   report.checks.push('Entrada fica oculta no PC, abre o modo celular e retorna à pausa');
+
+  await send('Page.navigate', { url: `${baseURL}/` });
+  await waitFor(
+    "document.querySelector('#enter-cardboard') && !document.querySelector('#enter-cardboard').disabled",
+  );
+  await send('Runtime.evaluate', {
+    expression: "document.querySelector('#enter-cardboard').click()",
+    userGesture: true,
+  });
+  await waitFor("document.querySelector('#phone-vr').getAttribute('aria-pressed') === 'true'");
+  assert.equal(await evaluate("document.body.classList.contains('vr-active')"), true);
+  assert.equal(await evaluate("document.querySelector('#share-phone').hidden"), true);
+  assert.equal(
+    await evaluate(`(() => {
+    const button = document.querySelector('#phone-vr');
+    const rect = button.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && rect.top >= 0 &&
+      rect.right <= innerWidth && document.elementFromPoint(
+        rect.left + rect.width / 2, rect.top + rect.height / 2,
+      ) === button;
+  })()`),
+    true,
+  );
+  await evaluate("document.querySelector('#phone-vr').click()");
+  assert.equal(await evaluate("document.querySelector('#phone-vr').getAttribute('aria-pressed')"), 'false');
+  await evaluate("document.querySelector('#phone-exit').click()");
+  await waitFor("!document.body.classList.contains('vr-active')");
+  report.checks.push('Entrada VR da tela inicial abre Cardboard e permite voltar à visão única');
 
   await send('Page.navigate', { url: `${baseURL}/tests/browser-harness.html` });
   await waitFor('Boolean(window.smoke)');

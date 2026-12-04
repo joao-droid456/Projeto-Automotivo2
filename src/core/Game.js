@@ -89,7 +89,7 @@ export function createGame(root) {
     });
   }
 
-  async function enterVR() {
+  async function enterVR(viewMode = 'phone') {
     if (!engine || state !== 'playing' || vrBusy) return;
 
     vrBusy = true;
@@ -108,7 +108,7 @@ export function createGame(root) {
     };
 
     try {
-      const entered = await engine.vr.enter('phone');
+      const entered = await engine.vr.enter(viewMode);
 
       if (!entered) return;
 
@@ -779,15 +779,20 @@ export function createGame(root) {
 
       ui.bind('enter', () => enter('free'));
 
-      ui.bind('enter-vr', () => {
-        const entering = enter('free');
+      for (const [id, viewMode] of [
+        ['enter-vr', 'phone'],
+        ['enter-cardboard', 'cardboard'],
+      ]) {
+        ui.bind(id, () => {
+          const entering = enter('free');
 
-        if (entering) {
-          entering.then(enterVR);
-        } else {
-          enterVR();
-        }
-      });
+          if (entering) {
+            entering.then(() => enterVR(viewMode));
+          } else {
+            enterVR(viewMode);
+          }
+        });
+      }
 
       const pairPhone = host => {
         if (closePhoneLink) {

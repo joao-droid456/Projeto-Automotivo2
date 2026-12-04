@@ -8,6 +8,7 @@ export class AppUI {
         <div class="home-content"><div class="eyebrow"><i></i> EXPLORE. IDENTIFIQUE. APRENDA.</div><h1 id="title">SENAI<br>Automotivo <em>3D</em></h1><p class="subtitle">Ambiente Virtual de Aprendizagem</p><p class="intro">O primeiro contato com a oficina<br>começa antes da prática.</p>
         <button id="enter" class="primary big">Entrar na Oficina <span>↗</span></button>
         <button id="enter-vr" class="vr-entry" hidden disabled>Modo celular · Olhar ao mover</button>
+        <button id="enter-cardboard" class="vr-entry" hidden disabled>Modo VR · Tela dividida</button>
         <button id="watch-phone" type="button">Conectar ao celular</button>
         <button id="practice" class="practice-entry">Mexer no carro <span>PRÁTICA 3D →</span></button>
         <nav class="home-nav" aria-label="Menu principal"><button id="how">Como jogar</button><button id="activities">Atividades <span class="count">02</span></button><button id="settings">Configurações</button></nav>
@@ -71,6 +72,8 @@ export class AppUI {
   setVRSupport(support) {
     const button = this.$('enter-vr');
     button.hidden = button.disabled = !support.canUsePhone;
+    const cardboard = this.$('enter-cardboard');
+    cardboard.hidden = cardboard.disabled = !(support.canUsePhone && support.canUseCardboard);
   }
   updateInteraction(target, active) {
     this.show('interact', Boolean(target) && active);

@@ -52,7 +52,7 @@ Entre em **Mexer no carro** (ou clique no carro didático) para abrir a janela e
 
 ## VR, celular e Cardboard
 
-Na tela inicial do celular, **Modo celular · Olhar ao mover** usa a tela inteira e os sensores de orientação. No PC, use **Entrar na Oficina**. WebXR e Cardboard continuam disponíveis no código para testes.
+Na tela inicial do celular, escolha **Modo celular · Olhar ao mover** para visão única ou **Modo VR · Tela dividida** para óculos que recebem o celular (Cardboard). Ambos usam os sensores de orientação. No PC, use **Entrar na Oficina**. WebXR continua disponível no código para testes.
 
 Dentro de **Olhar ao mover**, toque em **VR**, no canto superior direito, para dividir a tela em duas imagens, uma para cada olho. Use o celular na horizontal dentro de óculos do tipo Cardboard. Os sensores continuam controlando a direção do olhar. Toque em **Voltar** para retornar à visão única sem sair da sessão; **◎** centraliza a visão e **×** encerra o modo celular. A opção de compartilhar com o PC fica disponível na visão única.
 
@@ -137,6 +137,8 @@ docs/              arquitetura, auditoria e guias das práticas
 O Blueprint acompanha `main` e solicita atualização em cada commit. Essas opções precisam estar sincronizadas no serviço do Render. O endpoint `/__oficina_status` informa se o processo de pareamento está ativo e qual commit o Render está executando. Ele também atende à verificação de saúde da hospedagem. O HTML é servido com revalidação de cache para carregar a versão atual após um deploy.
 
 O comando `npm start` serve o build de `dist/` e o endpoint de pareamento no mesmo processo Node.js, usando a porta `PORT` da hospedagem (3000 localmente). Execute `npm ci --include=dev` e `npm run build` antes de iniciar. O jogo continua em `/Projeto-Automotivo2/`; a raiz redireciona para esse caminho.
+
+Para conferir os arquivos compilados que a hospedagem está servindo, abra `/Projeto-Automotivo2/version.json`. O build gera esse arquivo com o commit informado pelo Render/GitHub, a data da compilação e os recursos incluídos. `phone-vr-entry` identifica a entrada **Modo VR · Tela dividida** na tela inicial. Esse arquivo também funciona em hospedagem estática; `/__oficina_status` depende de `npm start`.
 
 Para publicar no Render, conecte este repositório por **New > Blueprint**, usando o arquivo `render.yaml`. Abra o endereço HTTPS gerado nos dois aparelhos. A configuração usa uma única instância gratuita; sessões de pareamento ficam em memória e expiram ao reiniciar o servidor. A instância gratuita pode suspender por inatividade. O vídeo continua usando WebRTC direto entre aparelhos e depende da conectividade da rede. O GitHub Pages continua servindo somente o jogo estático, sem o endpoint de pareamento.
 
