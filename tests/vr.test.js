@@ -8,7 +8,7 @@ import { VRHUD } from '../src/vr/VRHUD.js';
 import { VRInput } from '../src/vr/VRInput.js';
 import { VRManager } from '../src/vr/VRManager.js';
 
-function orientationEvent(alpha, beta = 0, gamma = 0) {
+function orientationEvent(alpha, beta = 90, gamma = 0) {
   return { alpha, beta, gamma };
 }
 
@@ -146,6 +146,8 @@ test('orientação suaviza a pose e ignora eventos sem dados', () => {
   controller.onOrientation(orientationEvent(null, null, null));
   controller.update(1);
   assert.ok(camera.quaternion.angleTo(before) < 1e-6);
+  controller.onOrientation(orientationEvent(0));
+  controller.update(0);
   controller.onOrientation(orientationEvent(90));
   controller.update(1 / 120);
   const firstStep = camera.quaternion.clone();
@@ -221,6 +223,14 @@ function createRendererDouble() {
     calls,
     autoClear: true,
     scissorTest: false,
+    renderTarget: null,
+    getRenderTarget() {
+      return this.renderTarget;
+    },
+    setRenderTarget(target) {
+      this.renderTarget = target;
+      calls.push(['target', target]);
+    },
     getSize(target) {
       return target.set(1200, 800);
     },
@@ -272,24 +282,27 @@ test('renderização estéreo usa duas câmeras e viewports independentes e rest
   assert.equal(renders[0][2], stereo.stereo.cameraL);
   assert.equal(renders[1][2], stereo.stereo.cameraR);
   assert.notEqual(renders[0][2].projectionMatrix, renders[1][2].projectionMatrix);
-  assert.deepEqual(renderer.calls.filter(call => call[0] === 'viewport').slice(-4), [
-    ['viewport', 0, 0, 600, 800],
-    ['viewport', 600, 0, 600, 800],
-    ['viewport', 0, 0, 1200, 800],
-    ['viewport', 0, 0, 1200, 800],
-  ]);
+  assert.deepEqual(
+    renderer.calls.filter(call => call[0] === 'viewport'),
+    [
+      ['viewport', 0, 0, 1200, 800],
+      ['viewport', 0, 0, 1200, 800],
+    ],
+  );
   assert.equal(renderer.autoClear, true);
   assert.equal(renderer.scissorTest, false);
   assert.deepEqual(shadowUpdates, [true, false, false]);
   assert.equal(renderer.shadowMap.autoUpdate, true);
   const lastRender = renderer.calls.filter(call => call[0] === 'render').at(-1);
-  assert.equal(lastRender[1], stereo.maskScene);
-  assert.equal(lastRender[2], stereo.maskCamera);
-  assert.equal(stereo.maskMaterial.uniforms.eyeAspect.value, 600 / 800);
+  assert.equal(lastRender[1], stereo.compositeScene);
+  assert.equal(lastRender[2], stereo.compositeCamera);
+  assert.equal(renderer.getRenderTarget(), null);
+  assert.equal(stereo.targets[0].width, 600);
+  assert.equal(stereo.targets[1].height, 800);
   stereo.dispose();
 });
 
-test('renderização estéreo ajusta a separação dos olhos sem alterar a câmera principal', () => {
+test('IPD muda a posição dos olhos sem alterar a projeção óptica nem a câmera principal', () => {
   const renderer = createRendererDouble();
   const camera = new PerspectiveCamera(65, 1.5, 0.08, 100);
   camera.updateMatrixWorld(true);
@@ -300,7 +313,8 @@ test('renderização estéreo ajusta a separação dos olhos sem alterar a câme
   stereo.render(new Scene(), camera);
   assert.equal(stereo.stereo.eyeSep, 0.072);
   assert.equal(camera.position.x, 0);
-  assert.ok(stereo.stereo.cameraL.projectionMatrix.equals(left) === false);
+  assert.ok(stereo.stereo.cameraL.projectionMatrix.equals(left));
+  assert.ok(Math.abs(stereo.stereo.cameraL.position.x + 0.036) < 1e-9);
   stereo.dispose();
 });
 
@@ -315,15 +329,15 @@ test('máscara VR acompanha a rotação da tela e restaura o renderizador mesmo 
   const camera = new PerspectiveCamera(65, width / height, 0.08, 100);
   const scene = new Scene();
   stereo.render(scene, camera);
-  assert.equal(stereo.maskMaterial.uniforms.eyeAspect.value, 422 / 390);
+  const before = stereo.stereo.cameraL.projectionMatrix.clone();
   [width, height] = [height, width];
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   renderer.render = currentScene => {
-    if (currentScene === stereo.maskScene) throw new Error('falha na máscara');
+    if (currentScene === stereo.compositeScene) throw new Error('falha na máscara');
   };
   assert.throws(() => stereo.render(scene, camera), /falha na máscara/);
-  assert.equal(stereo.maskMaterial.uniforms.eyeAspect.value, 195 / 844);
+  assert.equal(stereo.stereo.cameraL.projectionMatrix.equals(before), false);
   assert.equal(renderer.scissorTest, true);
   assert.equal(renderer.autoClear, true);
   assert.equal(renderer.shadowMap.autoUpdate, true);
@@ -335,10 +349,11 @@ test('máscara VR acompanha a rotação da tela e restaura o renderizador mesmo 
     800,
   ]);
   let disposed = 0;
-  stereo.mask.geometry.addEventListener('dispose', () => disposed++);
-  stereo.maskMaterial.addEventListener('dispose', () => disposed++);
+  stereo.composite.geometry.addEventListener('dispose', () => disposed++);
+  stereo.compositeMaterial.addEventListener('dispose', () => disposed++);
+  for (const target of stereo.targets) target.addEventListener('dispose', () => disposed++);
   stereo.dispose();
-  assert.equal(disposed, 2);
+  assert.equal(disposed, 4);
 });
 
 test('olhos compartilham a pose da cabeça e só a ordem de exibição muda ao inverter', () => {
@@ -363,20 +378,22 @@ test('olhos compartilham a pose da cabeça e só a ordem de exibição muda ao i
   for (const eye of [stereo.stereo.cameraL, stereo.stereo.cameraR]) {
     assert.ok(eye.getWorldQuaternion(orientation.clone()).angleTo(orientation) < 1e-7);
   }
-  const focus = camera.localToWorld(new Vector3(0, 0, -camera.focus));
+  const focus = camera.localToWorld(new Vector3(0, 0, -1000000));
   const projectedLeft = focus.clone().project(stereo.stereo.cameraL);
   const projectedRight = focus.clone().project(stereo.stereo.cameraR);
-  assert.ok(Math.abs(projectedLeft.x - projectedRight.x) < 1e-7);
+  // Frusta assimétricos seguem os centros físicos das lentes, não um foco arbitrário de 10 m.
+  assert.ok(Math.abs(projectedLeft.x + projectedRight.x) < 1e-7);
   assert.ok(Math.abs(projectedLeft.y - projectedRight.y) < 1e-7);
   const near = camera.localToWorld(new Vector3(0, 0, -1));
-  assert.ok(near.clone().project(stereo.stereo.cameraL).x > near.clone().project(stereo.stereo.cameraR).x);
+  assert.ok(near.clone().project(stereo.stereo.cameraL).x > projectedLeft.x);
 
   renderer.calls.length = 0;
   stereo.setEyesSwapped(true);
   stereo.render(scene, camera);
   const eyes = renderer.calls.filter(call => call[0] === 'render' && call[1] === scene);
-  assert.equal(eyes[0][2], stereo.stereo.cameraR);
-  assert.equal(eyes[1][2], stereo.stereo.cameraL);
+  assert.equal(eyes[0][2], stereo.stereo.cameraL);
+  assert.equal(eyes[1][2], stereo.stereo.cameraR);
+  assert.equal(stereo.compositeMaterial.uniforms.swapped.value, true);
   assert.ok(stereo.stereo.cameraL.getWorldPosition(new Vector3()).distanceTo(left) < 1e-9);
   assert.ok(stereo.stereo.cameraR.getWorldPosition(new Vector3()).distanceTo(right) < 1e-9);
   stereo.setEyesSwapped(false);
@@ -399,7 +416,10 @@ test('HUD VR acompanha a câmera, atualiza status e destaca o botão focado', ()
       return new Texture();
     },
   });
-  assert.equal(hud.root.parent, camera);
+  assert.equal(hud.root.parent, null);
+  hud.anchor(scene);
+  assert.equal(hud.root.parent, scene);
+  assert.ok(hud.root.position.distanceTo(camera.position) >= 2);
   assert.equal(hud.root.visible, false);
   hud.setVisible(true);
   assert.equal(hud.root.visible, true);
@@ -619,6 +639,8 @@ test('VRManager usa tela inteira e sensores no modo celular', async () => {
   assert.equal(renderer.pixelRatio, 1.5);
   manager.setPhoneSharing(false);
   assert.equal(renderer.pixelRatio, 1.25);
+  target.dispatch('deviceorientation', orientationEvent(0));
+  manager.update(0);
   const before = camera.quaternion.clone();
   target.dispatch('deviceorientation', orientationEvent(90));
   manager.update(1 / 60);
@@ -794,6 +816,144 @@ test('VRManager rejeita WebXR quando o dispositivo não oferece sessão imersiva
   );
   await assert.rejects(manager.enter('webxr'), /WebXR/);
   assert.equal(manager.active, false);
+  manager.dispose();
+});
+
+test('saída do VR restaura a transformação local da câmera sob um pai transformado', async () => {
+  const scene = new Scene();
+  const parent = new Scene();
+  parent.position.set(5, 2, -3);
+  parent.rotation.y = 0.8;
+  scene.add(parent);
+  const camera = new PerspectiveCamera(65, 2, 0.08, 100);
+  camera.position.set(1, 1.65, 2);
+  camera.rotation.set(0.12, 0.3, 0);
+  parent.add(camera);
+  const local = camera.position.clone();
+  const quaternion = camera.quaternion.clone();
+  const world = camera.getWorldPosition(new Vector3());
+  const manager = new VRManager(
+    { scene, camera, renderer: createVRRendererDouble(), config: { eyeHeight: 1.65 } },
+    {
+      target: createVREnv(),
+      textureFactory: () => new Texture(),
+      support: { canUseCardboard: true },
+    },
+  );
+  await manager.enter('cardboard');
+  assert.ok(camera.getWorldPosition(new Vector3()).distanceTo(world) < 1e-8);
+  manager.rig.position.x += 2;
+  await manager.exit();
+  assert.equal(camera.parent, parent);
+  assert.ok(camera.position.distanceTo(local) < 1e-8);
+  assert.ok(camera.quaternion.angleTo(quaternion) < 1e-7);
+  assert.ok(camera.getWorldPosition(new Vector3()).distanceTo(world) < 1e-8);
+  manager.dispose();
+});
+
+test('menu VR permanece no mundo quando a cabeça gira e os painéis têm geometria por olho consistente', () => {
+  const scene = new Scene();
+  const camera = new PerspectiveCamera();
+  scene.add(camera);
+  const hud = new VRHUD(camera, { textureFactory: () => new Texture() });
+  hud.anchor(scene);
+  hud.setVisible(true);
+  const position = hud.root.getWorldPosition(new Vector3());
+  camera.rotation.y = Math.PI / 3;
+  scene.updateMatrixWorld(true);
+  assert.ok(hud.root.getWorldPosition(new Vector3()).distanceTo(position) < 1e-8);
+  assert.equal(hud.reticle.parent, camera);
+  assert.ok(hud.reticle.position.length() >= 2);
+  assert.equal(hud.status.isMesh, true);
+  assert.equal(hud.status.isSprite, undefined);
+  hud.dispose();
+});
+
+test('perder foco libera movimento VR sem exigir um keyup que o navegador pode não enviar', () => {
+  const target = createEventTargetDouble();
+  const input = new VRInput({ target });
+  input.setActive(true);
+  target.dispatch('keydown', { code: 'KeyW' });
+  input.update();
+  assert.equal(input.move.y, -1);
+  target.dispatch('blur');
+  assert.equal(input.keys.size, 0);
+  assert.deepEqual(input.move, { x: 0, y: 0 });
+  input.dispose();
+});
+
+test('cancelar entrada enquanto a permissão está pendente restaura câmera e não ativa VR depois', async () => {
+  const scene = new Scene();
+  const camera = new PerspectiveCamera();
+  scene.add(camera);
+  camera.position.set(1, 1.65, 3);
+  const target = createVREnv();
+  let grant;
+  target.DeviceOrientationEvent.requestPermission = () =>
+    new Promise(resolve => {
+      grant = resolve;
+    });
+  const manager = new VRManager(
+    { scene, camera, renderer: createVRRendererDouble(), config: { eyeHeight: 1.65 } },
+    {
+      target,
+      textureFactory: () => new Texture(),
+      support: { canUseCardboard: true },
+    },
+  );
+  const entering = manager.enter('cardboard');
+  await manager.exit();
+  grant('granted');
+  assert.equal(await entering, false);
+  assert.equal(manager.active, false);
+  assert.equal(manager.orientation.enabled, false);
+  assert.equal(camera.parent, scene);
+  assert.deepEqual(camera.position.toArray(), [1, 1.65, 3]);
+  manager.dispose();
+});
+
+test('VR solicita tela cheia antes do bloqueio horizontal e libera apenas seus estados', async () => {
+  const calls = [];
+  const target = createVREnv();
+  target.document = {
+    addEventListener() {},
+    removeEventListener() {},
+    documentElement: {
+      requestFullscreen: async () => {
+        calls.push('fullscreen');
+      },
+    },
+    exitFullscreen: async () => {
+      calls.push('exitFullscreen');
+    },
+  };
+  target.screen = {
+    orientation: {
+      lock: async () => {
+        calls.push('landscape');
+      },
+      unlock: () => {
+        calls.push('unlock');
+      },
+    },
+  };
+  const manager = new VRManager(
+    {
+      scene: new Scene(),
+      camera: new PerspectiveCamera(),
+      renderer: createVRRendererDouble(),
+      config: { eyeHeight: 1.65 },
+    },
+    {
+      target,
+      textureFactory: () => new Texture(),
+      support: { canUseCardboard: true },
+    },
+  );
+  await manager.enter('cardboard');
+  assert.deepEqual(calls.slice(0, 2), ['fullscreen', 'landscape']);
+  await manager.exit();
+  assert.deepEqual(calls, ['fullscreen', 'landscape', 'unlock', 'exitFullscreen']);
   manager.dispose();
 });
 

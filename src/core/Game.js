@@ -18,6 +18,7 @@ import { openPhoneLink } from '../vr/PhoneLink.js';
 import { CarRepairTool } from '../systems/CarRepairTool.js';
 import { GRAPHICS_PRESETS, graphicsPreset } from '../graphics/QualityPresets.js';
 import { isGameplayKeyEvent } from '../utils/KeyboardInput.js';
+import { openViewerSettings } from '../vr/ViewerSettings.js';
 import '../ui/oil-change.css';
 import '../ui/inspection.css';
 import '../ui/driving.css';
@@ -53,6 +54,7 @@ export function createGame(root) {
   let vrExitPromise = null;
   let vrBusy = false;
   let closePhoneLink;
+  let closeViewerSettings;
   let suppressVRPause = false;
 
   const setHint = text => {
@@ -100,6 +102,8 @@ export function createGame(root) {
 
     engine.onVRExit = () => {
       closePhoneLink?.();
+      closeViewerSettings?.();
+      ui.$('vr-notice').hidden = true;
       document.body.classList.remove('vr-active');
       ui.$('phone-view-controls').hidden = true;
 
@@ -142,6 +146,7 @@ export function createGame(root) {
     button.title = label;
     button.disabled = !engine.vr.support?.canUseCardboard;
     ui.$('share-phone').hidden = split;
+    ui.$('phone-viewer-settings').hidden = !split;
     const swap = ui.$('phone-swap-eyes');
     swap.hidden = !split;
     swap.setAttribute('aria-pressed', String(engine.vr.stereo.eyesSwapped));
@@ -608,6 +613,10 @@ export function createGame(root) {
       engine = new Engine(ui.$('viewport'), config, progress.data.settings, pause);
 
       engine.onVRError = message => ui.toast(message);
+      engine.onVRTrackingStatus = message => {
+        ui.$('vr-notice').textContent = message;
+        ui.$('vr-notice').hidden = !message;
+      };
 
       engine.vr
         .detect()
@@ -784,6 +793,15 @@ export function createGame(root) {
       }
 
       ui.bind('enter', () => enter('free'));
+      const viewerSettings = () => {
+        closeViewerSettings?.();
+        closeViewerSettings = openViewerSettings(engine.vr, () => {
+          closeViewerSettings = undefined;
+          updatePhoneVRControls();
+        });
+      };
+      ui.bind('viewer-settings', viewerSettings);
+      ui.bind('phone-viewer-settings', viewerSettings);
 
       for (const [id, viewMode] of [
         ['enter-vr', 'phone'],
@@ -946,6 +964,8 @@ export function createGame(root) {
 
     resourcesDisposed = true;
     abort.abort();
+    closePhoneLink?.();
+    closeViewerSettings?.();
 
     resetTouch.dispose?.();
     vehicleSelection?.dispose();

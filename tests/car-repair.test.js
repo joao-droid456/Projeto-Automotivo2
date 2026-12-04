@@ -123,3 +123,25 @@ test('entrar no carro guarda a chave catraca', () => {
   assert.equal(swingOnce(tool), false);
   assert.equal(part.bolts, 0);
 });
+
+test('ferramenta próxima da câmera fica oculta e inativa no visor, preservando uso fora do VR', () => {
+  const { tool } = repairRig();
+  tool.update(0, true);
+  tool.equip();
+  assert.equal(tool.model.visible, true);
+  tool.engine.vr = { active: true, mode: 'cardboard' };
+  tool.update(1 / 60, true);
+  assert.equal(tool.model.visible, false);
+  assert.equal(tool.canUse(), false);
+  tool.strike();
+  assert.equal(tool.swinging, false);
+  assert.equal(tool.equipped, true);
+  tool.engine.vr.mode = 'phone';
+  tool.update(1 / 60, true);
+  assert.equal(tool.model.visible, true);
+  assert.equal(tool.canUse(), true);
+  tool.engine.vr.active = false;
+  tool.update(1 / 60, true);
+  assert.equal(tool.model.visible, true);
+  tool.dispose();
+});

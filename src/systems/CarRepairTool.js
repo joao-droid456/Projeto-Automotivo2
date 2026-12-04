@@ -95,7 +95,8 @@ export class CarRepairTool {
   }
 
   canUse() {
-    return this.equipped && this.enabled && !this.engine.driving?.active;
+    const immersive = this.engine.vr?.active && this.engine.vr.mode !== 'phone';
+    return this.equipped && this.enabled && !this.engine.driving?.active && !immersive;
   }
 
   equip() {
@@ -121,7 +122,7 @@ export class CarRepairTool {
   }
 
   refreshModels() {
-    this.model.visible = this.equipped && this.enabled;
+    this.model.visible = this.equipped && this.enabled && !(this.engine.vr?.active && this.engine.vr.mode !== 'phone');
   }
 
   strike() {
@@ -215,7 +216,7 @@ export class CarRepairTool {
     this.enabled = enabled;
     if (this.engine.driving?.active && this.equipped) this.setEquipped(false, true);
     this.refreshModels();
-    if (!this.equipped || !enabled) {
+    if (!this.canUse()) {
       this.swinging = false;
       this.time = 0;
       return;

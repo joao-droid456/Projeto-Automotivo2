@@ -43,6 +43,17 @@ export class VRInput {
     this.onKeyDown = this.onKeyDown.bind(this);
     this.onKeyUp = this.onKeyUp.bind(this);
     this.onPointerDown = this.onPointerDown.bind(this);
+    this.onBlur = () => {
+      this.keys.clear();
+      this.move.x = this.move.y = 0;
+      this.previousButtons = [];
+      this.gamepadConnected = false;
+    };
+    this.onVisibilityChange = () => {
+      if (target.document?.hidden) this.onBlur();
+    };
+    target.addEventListener('blur', this.onBlur);
+    target.document?.addEventListener('visibilitychange', this.onVisibilityChange);
     target.addEventListener('keydown', this.onKeyDown, { capture: true });
     target.addEventListener('keyup', this.onKeyUp);
     (canvas || target).addEventListener('pointerdown', this.onPointerDown);
@@ -126,6 +137,8 @@ export class VRInput {
     this.setActive(false);
     this.target.removeEventListener('keydown', this.onKeyDown, { capture: true });
     this.target.removeEventListener('keyup', this.onKeyUp);
+    this.target.removeEventListener('blur', this.onBlur);
+    this.target.document?.removeEventListener('visibilitychange', this.onVisibilityChange);
     (this.canvas || this.target).removeEventListener('pointerdown', this.onPointerDown);
   }
 }

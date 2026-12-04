@@ -31,10 +31,10 @@ export async function detectVRSupport(env = globalThis) {
     ...capabilities,
     immersiveVR,
     canUseWebXR,
-    recommended: canUseWebXR
-      ? 'webxr'
-      : capabilities.canUsePhone
-        ? 'phone'
+    recommended: capabilities.canUsePhone
+      ? 'phone'
+      : canUseWebXR
+        ? 'webxr'
         : capabilities.canUseCardboard
           ? 'cardboard'
           : null,

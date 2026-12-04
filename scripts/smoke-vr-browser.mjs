@@ -265,13 +265,13 @@ try {
     const renders = [];
     const originalRender = engine.renderer.render.bind(engine.renderer);
     engine.renderer.render = (scene, camera) => {
-      const viewport = engine.renderer.getViewport(new smoke.THREE.Vector4());
-      if (scene === engine.scene) renders.push({ x: viewport.x, width: viewport.z, camera });
+      const target = engine.renderer.getRenderTarget();
+      if (scene === engine.scene) renders.push({ width: target.viewport.z, camera, target });
       originalRender(scene, camera);
     };
     vr.render(engine.scene, engine.camera);
     engine.renderer.render = originalRender;
-    const stereo = renders.length === 2 && renders[0].x === 0 && renders[1].x > 0
+    const stereo = renders.length === 2 && renders[0].target !== renders[1].target
       && Math.abs(renders[0].width - renders[1].width) < 0.001
       && renders[0].camera !== renders[1].camera;
     const gl = engine.renderer.getContext();
@@ -286,6 +286,35 @@ try {
       && blackAt(Math.floor(width / 2), Math.floor(height / 2))
       && blackAt(1, Math.floor(height / 2));
 
+    // Ensaio de roteamento por pixels: o olho esquerdo recebe vermelho e o direito azul.
+    const colorScene = new smoke.THREE.Scene();
+    colorScene.background = new smoke.THREE.Color();
+    const savedProfile = { ...vr.stereo.profile };
+    vr.stereo.configure({ lensSeparation: 0.06, screenWidth: 0.12, lensCenterY: 0.5 });
+    const readEye = fraction => {
+      gl.readPixels(Math.floor(width * fraction), Math.floor(height * 0.5), 1, 1,
+        gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return [...pixel];
+    };
+    let correctEyes, swappedEyes;
+    try {
+      engine.renderer.render = (scene, camera) => {
+        if (scene === colorScene) colorScene.background.set(camera === vr.stereo.stereo.cameraL ? '#ff0000' : '#0000ff');
+        originalRender(scene, camera);
+      };
+      vr.stereo.render(colorScene, engine.camera);
+      let a = readEye(0.25), b = readEye(0.75);
+      correctEyes = a[0] > 150 && a[2] < 5 && b[2] > 150 && b[0] < 5;
+      vr.stereo.setEyesSwapped(true);
+      vr.stereo.render(colorScene, engine.camera);
+      a = readEye(0.25); b = readEye(0.75);
+      swappedEyes = a[2] > 150 && a[0] < 5 && b[0] > 150 && b[2] < 5;
+    } finally {
+      engine.renderer.render = originalRender;
+      vr.stereo.setEyesSwapped(false);
+      vr.stereo.configure(savedProfile);
+    }
+
     await vr.exit();
     return {
       entered,
@@ -295,6 +324,8 @@ try {
       moved,
       stereo,
       lensMask,
+      correctEyes,
+      swappedEyes,
       renderCount: renders.length,
       restoredParent: engine.camera.parent === originalParent,
       restoredPosition: engine.camera.position.distanceTo(originalPosition) < 1e-8,
@@ -309,6 +340,8 @@ try {
     moved: true,
     stereo: true,
     lensMask: true,
+    correctEyes: true,
+    swappedEyes: true,
     renderCount: 2,
     restoredParent: true,
     restoredPosition: true,
@@ -330,8 +363,10 @@ try {
       recommended: 'phone',
     };
     const entered = await vr.enter('phone');
+    window.dispatchOrientation(0, 90);
+    vr.update(0);
     const before = engine.camera.quaternion.clone();
-    window.dispatchOrientation(120);
+    window.dispatchOrientation(120, 90);
     for (let index = 0; index < 90; index++) vr.update(1 / 60);
     const turned = engine.camera.quaternion.angleTo(before) > 0.5;
     const renders = [];

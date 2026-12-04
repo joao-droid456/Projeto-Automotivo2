@@ -40,7 +40,7 @@ test('movimento VR usa a direção da cabeça e mantém a altura local da câmer
   input.move.x = 0;
   input.move.y = -1;
   for (let i = 0; i < 60; i++) movement.update(1 / 60);
-  assert.ok(rig.position.x < -2.7, `x ${rig.position.x}`);
+  assert.ok(rig.position.x < -1.25 && rig.position.x > -1.55, `x ${rig.position.x}`);
   assert.ok(Math.abs(rig.position.z) < 0.001);
   assert.equal(camera.position.y, config.eyeHeight);
   assert.equal(camera.position.x, 0);
@@ -100,6 +100,8 @@ test('direção VR entra no carro pela proximidade mundial e usa cockpit sem tre
   };
   const vr = {
     active: true,
+    mode: 'cardboard',
+    recenter() {},
     camera,
     rig,
     input: { keys: new Set(), move: { x: 0, y: 0 } },
@@ -123,7 +125,7 @@ test('direção VR entra no carro pela proximidade mundial e usa cockpit sem tre
   assert.equal(vr.rig.position.x, driving.motion.x);
   assert.equal(vr.rig.position.z, driving.motion.z);
   assert.equal(vr.rig.rotation.y, driving.motion.heading);
-  assert.equal(camera.position.y, config.eyeHeight);
+  assert.deepEqual(camera.position.toArray(), [0.36, 1.42, 0.1]);
   assert.ok(camera.quaternion.equals(initialQuaternion));
   assert.ok(driving.motion.speedKmh > 20);
 

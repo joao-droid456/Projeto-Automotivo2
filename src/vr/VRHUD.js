@@ -1,22 +1,29 @@
-import { Group, SRGBColorSpace, Sprite, SpriteMaterial, Texture } from 'three';
+﻿import {
+  Euler,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  RingGeometry,
+  SRGBColorSpace,
+  Texture,
+  Vector3,
+} from 'three';
 
-export function createHUDTexture(text, { accent = '#f2c46d', background = 'rgba(13, 23, 31, 0.88)' } = {}) {
+export function createHUDTexture(text, { accent = '#f2c46d', background = 'rgba(13, 23, 31, 0.9)' } = {}) {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
+  canvas.width = 1024;
+  canvas.height = 192;
   const context = canvas.getContext('2d');
   context.fillStyle = background;
   context.fillRect(0, 0, canvas.width, canvas.height);
-  context.strokeStyle = 'rgba(255,255,255,0.32)';
-  context.lineWidth = 3;
-  context.strokeRect(2, 2, canvas.width - 4, canvas.height - 4);
   context.fillStyle = accent;
-  context.fillRect(0, 0, 10, canvas.height);
+  context.fillRect(0, 0, 8, canvas.height);
   context.fillStyle = '#f4f7f8';
-  context.font = '600 42px Arial, sans-serif';
+  context.font = '600 84px Arial, sans-serif';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.fillText(text, canvas.width / 2 + 5, canvas.height / 2 + 2, canvas.width - 42);
+  context.fillText(text, canvas.width / 2, canvas.height / 2, canvas.width - 48);
   const texture = new Texture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.needsUpdate = true;
@@ -29,43 +36,65 @@ export class VRHUD {
     this.textureFactory = textureFactory;
     this.onAction = onAction;
     this.root = new Group();
-    this.root.name = 'vr-hud';
+    this.root.name = 'vr-spatial-menu';
     this.root.visible = false;
-    this.camera.add(this.root);
-    this.reticle = this.createSprite('+', [0, 0, -1], [0.035, 0.035, 1], {
-      accent: '#ffffff',
-      background: 'rgba(0,0,0,0)',
-    });
-    this.status = this.createSprite('VR', [0, -0.43, -1.2], [0.44, 0.11, 1]);
-    this.recenter = this.createSprite('Centralizar', [-0.27, -0.3, -1], [0.24, 0.06, 1]);
-    this.exit = this.createSprite('Sair', [0.27, -0.3, -1], [0.16, 0.06, 1]);
+    this.euler = new Euler();
+    this.worldPosition = new Vector3();
+    this.status = this.createSprite('VR', [0, -0.7, 0], [1.55, 0.25, 1]);
+    this.recenter = this.createSprite('Centralizar', [-0.46, -0.39, 0], [0.82, 0.24, 1]);
+    this.exit = this.createSprite('Sair', [0.46, -0.39, 0], [0.65, 0.24, 1]);
+    this.reticle = new Mesh(
+      new RingGeometry(0.008, 0.011, 32),
+      new MeshBasicMaterial({
+        color: '#ffffff',
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    this.reticle.position.set(0, 0, -2);
+    this.reticle.renderOrder = 1000;
+    this.reticle.name = 'vr-reticle';
+    this.reticle.visible = false;
+    camera.add(this.reticle);
     this.buttons = new Map([
       ['recenter', this.recenter],
       ['exit', this.exit],
     ]);
-    this.root.add(this.reticle, this.status, this.recenter, this.exit);
+    this.root.add(this.status, this.recenter, this.exit);
   }
-
   createSprite(text, position, scale, options) {
-    const material = new SpriteMaterial({
-      map: this.textureFactory(text, options),
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const sprite = new Sprite(material);
-    sprite.position.fromArray(position);
-    sprite.scale.fromArray(scale);
-    sprite.renderOrder = 1000;
-    sprite.userData.baseScale = sprite.scale.clone();
-    return sprite;
+    // Quads reais: a mesma orientação para os dois olhos; sem billboarding por olho.
+    const mesh = new Mesh(
+      new PlaneGeometry(1, 1),
+      new MeshBasicMaterial({
+        map: this.textureFactory(text, options),
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    mesh.position.fromArray(position);
+    mesh.scale.fromArray(scale);
+    mesh.renderOrder = 1000;
+    mesh.userData.baseScale = mesh.scale.clone();
+    return mesh;
   }
-
+  anchor(scene, camera = this.camera) {
+    camera.updateWorldMatrix(true, false);
+    camera.getWorldPosition(this.worldPosition);
+    camera.getWorldQuaternion(this.root.quaternion);
+    this.euler.setFromQuaternion(this.root.quaternion, 'YXZ');
+    this.root.rotation.set(0, this.euler.y, 0);
+    this.root.position.set(0, 0, -2).applyQuaternion(this.root.quaternion).add(this.worldPosition);
+    scene.add(this.root);
+    this.root.updateMatrixWorld(true);
+  }
   setVisible(visible) {
     this.root.visible = Boolean(visible);
+    this.reticle.visible = Boolean(visible);
   }
-
   setStatus(text) {
     if (this.statusText === text) return;
     this.statusText = text;
@@ -74,35 +103,30 @@ export class VRHUD {
     this.status.material.needsUpdate = true;
     previous?.dispose();
   }
-
   setFocused(id) {
-    for (const [key, sprite] of this.buttons) {
-      sprite.scale.copy(sprite.userData.baseScale);
-      if (key === id) sprite.scale.multiplyScalar(1.12);
+    for (const [key, mesh] of this.buttons) {
+      mesh.scale.copy(mesh.userData.baseScale);
+      if (key === id) mesh.scale.multiplyScalar(1.06);
     }
   }
-
   pick(raycaster) {
+    if (!this.root.visible) return null;
     const hits = raycaster.intersectObjects([...this.buttons.values()], false);
     if (!hits.length) return null;
-    for (const [id, sprite] of this.buttons) if (sprite === hits[0].object) return id;
+    for (const [id, mesh] of this.buttons) if (mesh === hits[0].object) return id;
     return null;
   }
-
   trigger(id) {
-    if (!this.buttons.has(id)) return;
-    this.onAction(id);
+    if (this.buttons.has(id)) this.onAction(id);
   }
-
   dispose() {
     this.root.removeFromParent();
-    const textures = new Set();
-    this.root.traverse(object => {
-      if (!object.material) return;
-      if (object.material.map) textures.add(object.material.map);
-      object.material.dispose();
-    });
-    for (const texture of textures) texture.dispose();
+    this.reticle.removeFromParent();
+    for (const mesh of [this.reticle, this.status, this.recenter, this.exit]) {
+      mesh.geometry.dispose();
+      mesh.material.map?.dispose();
+      mesh.material.dispose();
+    }
     this.buttons.clear();
   }
 }

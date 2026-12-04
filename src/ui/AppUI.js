@@ -9,6 +9,7 @@ export class AppUI {
         <button id="enter" class="primary big">Entrar na Oficina <span>↗</span></button>
         <button id="enter-vr" class="vr-entry" hidden disabled>Modo celular · Olhar ao mover</button>
         <button id="enter-cardboard" class="vr-entry" hidden disabled>Modo VR · Tela dividida</button>
+        <button id="viewer-settings" class="vr-entry" hidden>Ajustar óculos VR</button>
         <button id="watch-phone" type="button">Conectar ao celular</button>
         <button id="practice" class="practice-entry">Mexer no carro <span>PRÁTICA 3D →</span></button>
         <nav class="home-nav" aria-label="Menu principal"><button id="how">Como jogar</button><button id="activities">Atividades <span class="count">02</span></button><button id="settings">Configurações</button></nav>
@@ -30,10 +31,12 @@ export class AppUI {
       <div id="phone-view-controls" class="phone-view-controls" hidden>
         <button id="phone-vr" type="button" aria-label="Ativar VR com tela dividida" aria-pressed="false" title="Ativar VR com tela dividida">VR</button>
         <button id="phone-swap-eyes" type="button" hidden aria-label="Inverter imagens dos olhos" aria-pressed="false" title="Inverter imagens dos olhos">⇄</button>
+        <button id="phone-viewer-settings" type="button" hidden aria-label="Ajustar óculos VR" title="Ajustar óculos VR">⚙</button>
         <button id="phone-recenter" type="button" aria-label="Centralizar visão" title="Centralizar visão">◎</button>
         <button id="share-phone" type="button" aria-label="Compartilhar com o PC" title="Compartilhar com o PC">↗</button>
         <button id="phone-exit" type="button" aria-label="Sair do modo celular" title="Sair do modo celular">×</button>
       </div>
+      <div id="vr-notice" class="vr-notice" role="status" hidden></div>
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
       <div id="error" class="error-screen hidden" role="alert"></div>`;
     this.$ = id => document.getElementById(id);
@@ -75,6 +78,7 @@ export class AppUI {
     button.hidden = button.disabled = !support.canUsePhone;
     const cardboard = this.$('enter-cardboard');
     cardboard.hidden = cardboard.disabled = !(support.canUsePhone && support.canUseCardboard);
+    this.$('viewer-settings').hidden = cardboard.hidden;
   }
   updateInteraction(target, active) {
     this.show('interact', Boolean(target) && active);

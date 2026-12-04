@@ -16,7 +16,7 @@ export default {
           source: JSON.stringify({
             commit: process.env.RENDER_GIT_COMMIT || process.env.GITHUB_SHA || null,
             builtAt: new Date().toISOString(),
-            features: ['phone-vr-entry'],
+            features: ['phone-vr-entry', 'mobile-vr-optics-v2'],
           }),
         });
       },

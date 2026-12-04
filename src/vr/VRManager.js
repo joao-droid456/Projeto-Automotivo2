@@ -4,6 +4,7 @@ import { DeviceOrientationController } from './DeviceOrientationController.js';
 import { StereoRenderer } from './StereoRenderer.js';
 import { VRHUD } from './VRHUD.js';
 import { VRInput } from './VRInput.js';
+import { loadViewerProfile, saveViewerProfile } from './ViewerProfile.js';
 
 const immersivePixelRatioLimit = 1.25;
 const phoneSharingPixelRatioLimit = 1.5;
@@ -38,6 +39,9 @@ export class VRManager {
     this.rig.name = 'vr-player-rig';
     this.savedPosition = new Vector3();
     this.savedQuaternion = new Quaternion();
+    this.savedLocalPosition = new Vector3();
+    this.savedLocalQuaternion = new Quaternion();
+    this.savedScale = new Vector3();
     this.savedParent = null;
     this.previousPixelRatio = 1;
     this.phoneSharing = false;
@@ -49,7 +53,17 @@ export class VRManager {
     this.focusedHUD = null;
     this.controllers = [];
     this.orientation = new DeviceOrientationController(this.camera, { target });
-    this.stereo = new StereoRenderer(this.renderer);
+    let storage;
+    try {
+      storage = target.localStorage;
+    } catch {
+      /* Armazenamento pode estar bloqueado. */
+    }
+    this.storage = storage;
+    this.stereo = new StereoRenderer(this.renderer, { profile: loadViewerProfile(storage) });
+    this.menuNeedsAnchor = false;
+    this.lastTrackingMessage = null;
+    this.entryToken = 0;
     this.hud = new VRHUD(this.camera, {
       textureFactory,
       onAction: id => {
@@ -76,6 +90,7 @@ export class VRManager {
   async enter(mode = null) {
     if (this.active || this.entered || this.entering) return false;
     this.entering = true;
+    const entryToken = ++this.entryToken;
     try {
       const support = this.support || (await this.detect());
       const selected = mode || support.recommended;
@@ -92,29 +107,41 @@ export class VRManager {
       this.camera.getWorldPosition(this.savedPosition);
       this.camera.getWorldQuaternion(this.savedQuaternion);
       this.savedParent = this.camera.parent;
+      this.savedLocalPosition.copy(this.camera.position);
+      this.savedLocalQuaternion.copy(this.camera.quaternion);
+      this.savedScale.copy(this.camera.scale);
       this.previousPixelRatio = this.renderer.getPixelRatio?.() ?? 1;
       this.scene.add(this.rig);
-      this.rig.position.set(this.savedPosition.x, 0, this.savedPosition.z);
-      this.rig.rotation.set(0, 0, 0);
+      this.rig.position.set(
+        this.savedPosition.x,
+        this.savedPosition.y - this.engine.config.eyeHeight,
+        this.savedPosition.z,
+      );
+      this.recenterEuler.setFromQuaternion(this.savedQuaternion, 'YXZ');
+      this.rig.rotation.set(0, this.recenterEuler.y, 0);
       this.rig.add(this.camera);
       this.camera.position.set(0, this.engine.config.eyeHeight, 0);
       this.camera.quaternion.identity();
+      this.camera.scale.setScalar(1);
       this.camera.updateMatrixWorld(true);
       this.entered = true;
       if (selected === 'webxr') await this.startWebXR();
-      else await this.orientation.enable();
+      else {
+        const permission = this.orientation.enable();
+        this.requestImmersiveBrowserState();
+        await permission;
+      }
+      if (entryToken !== this.entryToken || !this.entered) return false;
       this.mode = selected;
       this.active = true;
       this.applyImmersivePixelRatio();
       this.input.setActive(true);
       this.hud.setVisible(selected !== 'phone');
+      this.hud.anchor(this.scene);
       this.focusedHUD = null;
       if (selected !== 'phone') {
-        this.setStatus(
-          selected === 'webxr' ? 'WebXR · 6DoF quando disponível' : 'Cardboard · orientação 3DoF',
-        );
+        this.setStatus('Oficina · VR');
       }
-      this.requestImmersiveBrowserState();
       return true;
     } catch (error) {
       this.restore();
@@ -131,6 +158,10 @@ export class VRManager {
     const session = await this.target.navigator.xr.requestSession('immersive-vr', {
       optionalFeatures: ['local-floor', 'bounded-floor'],
     });
+    if (!this.entered) {
+      await session.end();
+      return;
+    }
     this.session = session;
     session.addEventListener('end', this.onSessionEnd);
     await this.renderer.xr.setSession(session);
@@ -144,13 +175,33 @@ export class VRManager {
   }
 
   requestImmersiveBrowserState() {
+    const lock = () => {
+      try {
+        this.target.screen?.orientation
+          ?.lock?.('landscape')
+          ?.then?.(() => {
+            if (this.entered) this.ownsOrientationLock = true;
+            else this.target.screen?.orientation?.unlock?.();
+          })
+          ?.catch?.(() => {});
+      } catch {
+        /* Safari pode não oferecer bloqueio de orientação. */
+      }
+    };
     try {
-      this.target.screen?.orientation?.lock?.('landscape')?.catch?.(() => {});
-    } catch {
-      this.onError('O navegador não permitiu bloquear a orientação horizontal.');
-    }
-    try {
-      this.target.document?.documentElement?.requestFullscreen?.()?.catch?.(() => {});
+      const document = this.target.document;
+      if (!document?.fullscreenElement && document?.documentElement?.requestFullscreen) {
+        document.documentElement
+          .requestFullscreen()
+          ?.then?.(() => {
+            this.ownsFullscreen = true;
+            if (!this.entered) {
+              document.exitFullscreen?.()?.catch?.(() => {});
+              this.ownsFullscreen = false;
+            } else lock();
+          })
+          ?.catch?.(() => {});
+      } else lock();
     } catch {
       this.onError('O navegador não permitiu ativar tela cheia.');
     }
@@ -162,7 +213,8 @@ export class VRManager {
   }
 
   async exit() {
-    if (!this.active && !this.session) return;
+    if (!this.active && !this.session && !this.entered) return;
+    this.entryToken++;
     const session = this.session;
     this.session = null;
     if (session) {
@@ -182,6 +234,7 @@ export class VRManager {
     this.input.setActive(false);
     this.orientation.disable();
     this.hud.setVisible(false);
+    this.hud.root.removeFromParent();
     for (const controller of this.controllers) controller.removeFromParent();
     this.controllers.length = 0;
     if (this.session) {
@@ -190,10 +243,11 @@ export class VRManager {
     }
     this.renderer.xr.enabled = false;
     this.renderer.xr.setFramebufferScaleFactor?.(1);
-    if (this.savedParent) this.savedParent.attach(this.camera);
+    if (this.savedParent) this.savedParent.add(this.camera);
     else this.camera.removeFromParent();
-    this.camera.position.copy(this.savedPosition);
-    this.camera.quaternion.copy(this.savedQuaternion);
+    this.camera.position.copy(this.savedLocalPosition);
+    this.camera.quaternion.copy(this.savedLocalQuaternion);
+    this.camera.scale.copy(this.savedScale);
     this.camera.updateMatrixWorld(true);
     this.rig.removeFromParent();
     this.renderer.setPixelRatio?.(this.previousPixelRatio);
@@ -201,6 +255,19 @@ export class VRManager {
     this.active = false;
     this.mode = null;
     this.phoneSharing = false;
+    this.stereo.releaseTargets();
+    this.stereo.setCalibration(false);
+    try {
+      if (this.ownsOrientationLock) this.target.screen?.orientation?.unlock?.();
+      this.ownsOrientationLock = false;
+    } catch {
+      /* API opcional. */
+    }
+    if (this.ownsFullscreen) {
+      this.target.document?.exitFullscreen?.()?.catch?.(() => {});
+      this.ownsFullscreen = false;
+    }
+    this.engine.onVRTrackingStatus?.('');
     if (wasActive) this.onExit();
   }
 
@@ -216,6 +283,22 @@ export class VRManager {
       }
     }
     this.camera.updateMatrixWorld(true);
+    if (this.menuNeedsAnchor) {
+      this.hud.anchor(this.scene);
+      this.menuNeedsAnchor = false;
+    }
+    const portrait =
+      (this.renderer.domElement?.clientHeight || 0) > (this.renderer.domElement?.clientWidth || 0);
+    const message =
+      !this.orientation.hasReading && this.mode !== 'webxr'
+        ? 'Aguardando sensores. Mova o celular e permita o acesso a movimento.'
+        : this.mode === 'cardboard' && portrait
+          ? 'Gire o celular para a horizontal.'
+          : '';
+    if (message !== this.lastTrackingMessage) {
+      this.lastTrackingMessage = message;
+      this.engine.onVRTrackingStatus?.(message);
+    }
     if (this.mode === 'phone') return;
     this.raycaster.setFromCamera(this.pointer.set(0, 0), this.camera);
     this.focusedHUD = this.hud.pick(this.raycaster);
@@ -228,10 +311,11 @@ export class VRManager {
     else this.onInteract();
   }
 
-  recenter(yaw = this.mode === 'phone' && this.engine.driving?.active ? Math.PI : 0) {
+  recenter(yaw = ['phone', 'cardboard'].includes(this.mode) && this.engine.driving?.active ? Math.PI : 0) {
     if (!this.active) return;
     if (this.mode === 'phone' || this.mode === 'cardboard') {
       this.orientation.recenter(yaw);
+      this.menuNeedsAnchor = true;
       return;
     }
     this.camera.getWorldQuaternion(this.worldQuaternion);
@@ -252,7 +336,12 @@ export class VRManager {
     this.focusedHUD = null;
     this.hud.setFocused(null);
     this.hud.setVisible(enabled);
-    if (enabled) this.setStatus('VR · Tela dividida');
+    if (enabled) this.hud.anchor(this.scene);
+    else {
+      this.stereo.releaseTargets();
+      this.stereo.setCalibration(false);
+    }
+    if (enabled) this.setStatus('Oficina · VR');
     this.applyImmersivePixelRatio();
     return true;
   }
@@ -261,6 +350,11 @@ export class VRManager {
     if (this.mode !== 'phone') return;
     this.phoneSharing = sharing;
     this.applyImmersivePixelRatio();
+  }
+
+  configureViewer(profile) {
+    this.stereo.configure(profile);
+    saveViewerProfile(this.storage, this.stereo.profile);
   }
 
   setBasePixelRatio(ratio) {
