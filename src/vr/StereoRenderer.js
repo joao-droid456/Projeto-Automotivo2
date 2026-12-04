@@ -15,6 +15,7 @@ export class StereoRenderer {
     this.stereo = new StereoCamera();
     this.stereo.aspect = 0.5;
     this.stereo.eyeSep = eyeSeparation;
+    this.eyesSwapped = false;
     this.size = new Vector2();
     this.viewport = new Vector4();
     this.scissor = new Vector4();
@@ -58,10 +59,19 @@ export class StereoRenderer {
     this.stereo.eyeSep = value;
   }
 
+  setEyesSwapped(value) {
+    this.eyesSwapped = Boolean(value);
+  }
+
   render(scene, camera) {
     scene.updateMatrixWorld();
     camera.updateMatrixWorld(true);
     this.stereo.update(camera);
+    // Atualiza os dois olhos a partir da mesma pose antes de desenhar qualquer um.
+    this.stereo.cameraL.updateMatrixWorld(true);
+    this.stereo.cameraR.updateMatrixWorld(true);
+    const left = this.eyesSwapped ? this.stereo.cameraR : this.stereo.cameraL;
+    const right = this.eyesSwapped ? this.stereo.cameraL : this.stereo.cameraR;
     this.renderer.getSize(this.size);
     const width = this.size.x;
     const height = this.size.y;
@@ -79,12 +89,12 @@ export class StereoRenderer {
       this.renderer.setScissorTest(true);
       this.renderer.setScissor(0, 0, halfWidth, height);
       this.renderer.setViewport(0, 0, halfWidth, height);
-      this.renderer.render(scene, this.stereo.cameraL);
+      this.renderer.render(scene, left);
       // As duas câmeras usam os mesmos mapas de sombra da cena.
       if (shadowMap?.enabled) shadowMap.autoUpdate = false;
       this.renderer.setScissor(halfWidth, 0, halfWidth, height);
       this.renderer.setViewport(halfWidth, 0, halfWidth, height);
-      this.renderer.render(scene, this.stereo.cameraR);
+      this.renderer.render(scene, right);
       this.maskMaterial.uniforms.eyeAspect.value = halfWidth / Math.max(height, 1);
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, width, height);

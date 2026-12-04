@@ -341,6 +341,53 @@ test('máscara VR acompanha a rotação da tela e restaura o renderizador mesmo 
   assert.equal(disposed, 2);
 });
 
+test('olhos compartilham a pose da cabeça e só a ordem de exibição muda ao inverter', () => {
+  const renderer = createRendererDouble();
+  const stereo = new StereoRenderer(renderer);
+  const scene = new Scene();
+  const rig = new Scene();
+  scene.add(rig);
+  const camera = new PerspectiveCamera(65, 1.5, 0.08, 100);
+  camera.position.set(0, 1.65, 0);
+  rig.add(camera);
+  rig.position.set(3, 0, 7);
+  rig.rotation.y = 0.8;
+  camera.rotation.set(0.2, -0.3, 0, 'YXZ');
+  stereo.render(scene, camera);
+  const head = camera.getWorldPosition(new Vector3());
+  const left = stereo.stereo.cameraL.getWorldPosition(new Vector3());
+  const right = stereo.stereo.cameraR.getWorldPosition(new Vector3());
+  assert.ok(left.clone().add(right).multiplyScalar(0.5).distanceTo(head) < 1e-9);
+  assert.ok(Math.abs(left.distanceTo(right) - 0.064) < 1e-9);
+  const orientation = camera.getWorldQuaternion(camera.quaternion.clone());
+  for (const eye of [stereo.stereo.cameraL, stereo.stereo.cameraR]) {
+    assert.ok(eye.getWorldQuaternion(orientation.clone()).angleTo(orientation) < 1e-7);
+  }
+  const focus = camera.localToWorld(new Vector3(0, 0, -camera.focus));
+  const projectedLeft = focus.clone().project(stereo.stereo.cameraL);
+  const projectedRight = focus.clone().project(stereo.stereo.cameraR);
+  assert.ok(Math.abs(projectedLeft.x - projectedRight.x) < 1e-7);
+  assert.ok(Math.abs(projectedLeft.y - projectedRight.y) < 1e-7);
+  const near = camera.localToWorld(new Vector3(0, 0, -1));
+  assert.ok(near.clone().project(stereo.stereo.cameraL).x > near.clone().project(stereo.stereo.cameraR).x);
+
+  renderer.calls.length = 0;
+  stereo.setEyesSwapped(true);
+  stereo.render(scene, camera);
+  const eyes = renderer.calls.filter(call => call[0] === 'render' && call[1] === scene);
+  assert.equal(eyes[0][2], stereo.stereo.cameraR);
+  assert.equal(eyes[1][2], stereo.stereo.cameraL);
+  assert.ok(stereo.stereo.cameraL.getWorldPosition(new Vector3()).distanceTo(left) < 1e-9);
+  assert.ok(stereo.stereo.cameraR.getWorldPosition(new Vector3()).distanceTo(right) < 1e-9);
+  stereo.setEyesSwapped(false);
+  renderer.calls.length = 0;
+  rig.rotation.y += 0.3;
+  stereo.render(scene, camera);
+  assert.equal(renderer.calls.find(call => call[0] === 'render')[2], stereo.stereo.cameraL);
+  assert.ok(stereo.stereo.cameraL.getWorldPosition(new Vector3()).distanceTo(left) > 0.001);
+  stereo.dispose();
+});
+
 test('HUD VR acompanha a câmera, atualiza status e destaca o botão focado', () => {
   const camera = new PerspectiveCamera();
   const scene = new Scene();

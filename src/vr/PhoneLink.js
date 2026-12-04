@@ -102,6 +102,8 @@ export function openPhoneLink({ canvas, input, beforeCapture, onClose, onRenew }
     }
   `;
   dialog.setAttribute('aria-labelledby', 'phone-link-title');
+  // A digitação do código e os controles remotos pertencem só a este diálogo.
+  dialog.addEventListener('keydown', event => event.stopPropagation(), { signal });
   const status = dialog.querySelector('[role="status"]');
   const form = dialog.querySelector('form');
   const codeInput = dialog.querySelector('input');

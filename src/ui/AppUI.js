@@ -29,6 +29,7 @@ export class AppUI {
       <div id="modal-backdrop" class="modal-backdrop hidden"><section id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"></section></div>
       <div id="phone-view-controls" class="phone-view-controls" hidden>
         <button id="phone-vr" type="button" aria-label="Ativar VR com tela dividida" aria-pressed="false" title="Ativar VR com tela dividida">VR</button>
+        <button id="phone-swap-eyes" type="button" hidden aria-label="Inverter imagens dos olhos" aria-pressed="false" title="Inverter imagens dos olhos">⇄</button>
         <button id="phone-recenter" type="button" aria-label="Centralizar visão" title="Centralizar visão">◎</button>
         <button id="share-phone" type="button" aria-label="Compartilhar com o PC" title="Compartilhar com o PC">↗</button>
         <button id="phone-exit" type="button" aria-label="Sair do modo celular" title="Sair do modo celular">×</button>

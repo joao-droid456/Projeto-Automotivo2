@@ -261,7 +261,8 @@ canvas {
   font-weight: 600;
 }
 
-#phone-vr[aria-pressed='true'] {
+#phone-vr[aria-pressed='true'],
+#phone-swap-eyes[aria-pressed='true'] {
   color: #f2c46d;
   border-color: currentColor;
 }

@@ -60,6 +60,7 @@ Dentro de **Olhar ao mover**, toque em **VR**, no canto superior direito, para d
 - **WebXR:** exige HTTPS (ou `localhost`), navegador compatível e headset/controle compatíveis. A referência é `local-floor`; a posição é 6DoF quando o dispositivo e o navegador a oferecem.
 - **Cardboard:** exige HTTPS e sensores de orientação. A imagem é estereoscópica lado a lado, mas o rastreamento é somente de orientação (**3DoF**).
 - **Visor VR:** cada olho recebe uma câmera própria e uma abertura circular com bordas pretas suaves. Os cantos, as extremidades e a separação central ficam escuros, como em um visor para óculos de celular. A máscara acompanha o tamanho da tela e só é aplicada no modo VR; não inclui calibração óptica específica das lentes de cada modelo de óculos.
+- **Ordem dos olhos:** o padrão é olho esquerdo na metade esquerda e direito na metade direita. No modo VR, **⇄** inverte as duas imagens para ajustar a montagem do visor; toque novamente para restaurar. As duas câmeras usam a mesma pose em cada quadro. Ao fechar um olho, o olho que permanece aberto deve ver a sua imagem; se ele vê partes das duas metades, confira o alinhamento do celular e a divisória física dos óculos.
 - **Controles:** mover o celular ou óculos orienta a câmera; **R** ou botão B do gamepad recentraliza; **E**, toque na tela ou gatilho do controle interage; **Esc** ou Start sai. Com teclado/gamepad, **WASD/setas** movem o jogador na direção da cabeça; **Shift** corre.
 - **Celular:** o jogo solicita orientação horizontal e tela cheia, respeitando as áreas seguras. Não é necessário conectar o celular ao computador.
 - **Painéis:** janelas de inspeção, bancada, óleo e reparos dependem do DOM e são abertas somente após sair do modo imersivo. A posição e o estado da oficina são preservados.
@@ -78,6 +79,8 @@ A implementação fica em `src/vr/`: `Compatibility` detecta suporte, `DeviceOri
 ### Espelhar o jogo no PC
 
 Abra o mesmo endereço do jogo nos dois aparelhos. No PC, clique em **Conectar ao celular**. No celular, entre no modo de movimento, toque em **↗** e digite o código de seis dígitos exibido no PC. O código vale por cinco minutos.
+
+A digitação do código fica isolada dos comandos do jogo: números não equipam ferramentas e teclas de interação/movimento não são executadas enquanto o diálogo está aberto.
 
 O vídeo e os comandos trafegam diretamente entre o celular e o PC por WebRTC. O endpoint `/__oficina_pairing` serve apenas para a sinalização inicial e está disponível em `npm run dev` e `npm run preview`. Aponte o túnel ou proxy HTTPS para um desses servidores. Uma hospedagem estática de `dist/` também precisa encaminhar esse endpoint.
 

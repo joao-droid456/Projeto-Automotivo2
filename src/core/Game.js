@@ -17,6 +17,7 @@ import { BenchEngineSession } from '../systems/BenchEngineSession.js';
 import { openPhoneLink } from '../vr/PhoneLink.js';
 import { CarRepairTool } from '../systems/CarRepairTool.js';
 import { GRAPHICS_PRESETS, graphicsPreset } from '../graphics/QualityPresets.js';
+import { isGameplayKeyEvent } from '../utils/KeyboardInput.js';
 import '../ui/oil-change.css';
 import '../ui/inspection.css';
 import '../ui/driving.css';
@@ -141,6 +142,11 @@ export function createGame(root) {
     button.title = label;
     button.disabled = !engine.vr.support?.canUseCardboard;
     ui.$('share-phone').hidden = split;
+    const swap = ui.$('phone-swap-eyes');
+    swap.hidden = !split;
+    swap.setAttribute('aria-pressed', String(engine.vr.stereo.eyesSwapped));
+    swap.title = engine.vr.stereo.eyesSwapped ? 'Restaurar ordem dos olhos' : 'Inverter imagens dos olhos';
+    swap.setAttribute('aria-label', swap.title);
   }
 
   const modeNames = {
@@ -824,6 +830,11 @@ export function createGame(root) {
       ui.bind('share-phone', () => pairPhone(true));
       ui.bind('phone-recenter', () => engine.vr.recenter());
       ui.bind('phone-exit', () => exitVR());
+      ui.bind('phone-swap-eyes', () => {
+        if (!engine.vr.active || engine.vr.mode !== 'cardboard') return;
+        engine.vr.stereo.setEyesSwapped(!engine.vr.stereo.eyesSwapped);
+        updatePhoneVRControls();
+      });
       ui.bind('phone-vr', () => {
         const split = engine.vr.mode !== 'cardboard';
         closePhoneLink?.();
@@ -855,6 +866,7 @@ export function createGame(root) {
       document.addEventListener(
         'keydown',
         e => {
+          if (!isGameplayKeyEvent(e)) return;
           if (e.code === 'KeyE' && !e.repeat && state === 'playing') {
             openEquipment();
           }

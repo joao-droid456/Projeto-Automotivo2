@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { isGameplayKeyEvent } from '../utils/KeyboardInput.js';
 
 export class Controls {
   constructor(camera, canvas, collision, config, onPause) {
@@ -17,7 +18,7 @@ export class Controls {
     this.abort = new AbortController();
     const options = { signal: this.abort.signal };
     document.addEventListener('keydown', e => {
-      if (!this.active || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (!this.active || !isGameplayKeyEvent(e)) return;
       if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space'].includes(e.code)) {
         this.keys.add(e.code); e.preventDefault();
       }

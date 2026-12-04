@@ -144,11 +144,45 @@ try {
   await evaluate("document.querySelector('#phone-vr').click()");
   assert.equal(await evaluate("document.querySelector('#phone-vr').getAttribute('aria-pressed')"), 'true');
   assert.equal(await evaluate("document.querySelector('#share-phone').hidden"), true);
+  assert.equal(await evaluate("document.querySelector('#phone-swap-eyes').hidden"), false);
+  await evaluate("document.querySelector('#phone-swap-eyes').click()");
+  assert.equal(
+    await evaluate("document.querySelector('#phone-swap-eyes').getAttribute('aria-pressed')"),
+    'true',
+  );
+  await evaluate("document.querySelector('#phone-swap-eyes').click()");
+  assert.equal(
+    await evaluate("document.querySelector('#phone-swap-eyes').getAttribute('aria-pressed')"),
+    'false',
+  );
   const splitShot = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile('.browser-refactor/vr-phone-split.png', Buffer.from(splitShot.data, 'base64'));
   await evaluate("document.querySelector('#phone-vr').click()");
   assert.equal(await evaluate("document.querySelector('#phone-vr').getAttribute('aria-pressed')"), 'false');
   assert.equal(await evaluate("document.querySelector('#share-phone').hidden"), false);
+  assert.equal(await evaluate("document.querySelector('#phone-swap-eyes').hidden"), true);
+  const pairingKeyboard = await evaluate(`(async () => {
+    const { CarRepairTool } = await import('${baseURL}/src/systems/CarRepairTool.js');
+    const original = CarRepairTool.prototype.equip;
+    let equipped = 0;
+    CarRepairTool.prototype.equip = () => { equipped++; };
+    try {
+      document.querySelector('#share-phone').click();
+      const field = document.querySelector('#pairing-code');
+      field.focus();
+      for (const digit of '202622') {
+        field.dispatchEvent(new KeyboardEvent('keydown', {
+          key: digit, code: 'Digit' + digit, bubbles: true, cancelable: true,
+        }));
+      }
+      document.querySelector('dialog.phone-link [data-close]').click();
+      return equipped;
+    } finally {
+      CarRepairTool.prototype.equip = original;
+    }
+  })()`);
+  assert.equal(pairingKeyboard, 0);
+  report.checks.push('Código de pareamento com 2 não equipa a ferramenta');
   report.checks.push('Botão VR alterna tela dividida e visão única dentro do modo celular');
   await key('KeyR', 82, 'keyDown');
   await key('KeyR', 82, 'keyUp');

@@ -1,3 +1,5 @@
+import { isGameplayKeyEvent } from '../utils/KeyboardInput.js';
+
 const HELD_CODES = new Set([
   'KeyW',
   'KeyA',
@@ -61,7 +63,7 @@ export class VRInput {
   }
 
   onKeyDown(event) {
-    if (!this.active || /INPUT|SELECT|TEXTAREA/.test(event.target?.tagName || '')) return;
+    if (!this.active || !isGameplayKeyEvent(event)) return;
     if (HELD_CODES.has(event.code)) {
       event.preventDefault?.();
       this.keys.add(event.code);
