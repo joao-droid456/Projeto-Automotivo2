@@ -7,7 +7,7 @@ import { VRInput } from './VRInput.js';
 import { loadViewerProfile, saveViewerProfile } from './ViewerProfile.js';
 
 const immersivePixelRatioLimit = 1.25;
-const phoneSharingPixelRatioLimit = 1.5;
+const phoneSharingPixelRatioLimit = 1;
 
 export class VRManager {
   constructor(
@@ -369,7 +369,11 @@ export class VRManager {
     // O WebXR dimensiona seu próprio framebuffer e não aceita redimensionar o canvas em sessão.
     if (this.mode === 'webxr') return;
     const limit = this.phoneSharing ? phoneSharingPixelRatioLimit : immersivePixelRatioLimit;
-    this.renderer.setPixelRatio?.(Math.min(this.previousPixelRatio, limit));
+    const canvas = this.renderer.domElement;
+    const captureLimit = this.phoneSharing
+      ? Math.min(1, 1280 / Math.max(canvas?.clientWidth || 1, canvas?.clientHeight || 1))
+      : limit;
+    this.renderer.setPixelRatio?.(Math.min(this.previousPixelRatio, limit, captureLimit));
   }
 
   render(scene, camera) {

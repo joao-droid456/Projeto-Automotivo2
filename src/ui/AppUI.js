@@ -36,6 +36,7 @@ export class AppUI {
         <button id="phone-recenter" type="button" aria-label="Centralizar visão" title="Centralizar visão">◎</button>
         <button id="share-phone" type="button" aria-label="Compartilhar com o PC" title="Compartilhar com o PC">↗</button>
         <button id="phone-exit" type="button" aria-label="Sair do modo celular" title="Sair do modo celular">×</button>
+        <button id="phone-leave-car" type="button" hidden>Sair do carro</button>
       </div>
       <div id="vr-notice" class="vr-notice" role="status" hidden></div>
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>

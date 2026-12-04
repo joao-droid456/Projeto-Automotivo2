@@ -863,6 +863,9 @@ export function createGame(root) {
       ui.bind('share-phone', () => pairPhone(true));
       ui.bind('phone-recenter', () => engine.vr.recenter());
       ui.bind('phone-exit', () => exitVR());
+      ui.bind('phone-leave-car', () => {
+        if (state === 'playing' && engine.driving.active) leaveCar();
+      });
       ui.bind('phone-swap-eyes', () => {
         if (!engine.vr.active || engine.vr.mode !== 'cardboard') return;
         engine.vr.stereo.setEyesSwapped(!engine.vr.stereo.eyesSwapped);
@@ -939,6 +942,7 @@ export function createGame(root) {
 
         const driving = Boolean(engine.driving?.active);
         const canPlay = state === 'playing';
+        ui.$('phone-leave-car').hidden = !(canPlay && driving && engine.vr.active);
 
         let target = interaction.update(canPlay && !driving);
 

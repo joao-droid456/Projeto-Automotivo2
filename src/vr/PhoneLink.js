@@ -348,7 +348,18 @@ export function openPhoneLink({ canvas, input, beforeCapture, onClose, onRenew }
           if (closed || connectionFailed) return;
           restoreCapture = beforeCapture?.();
           stream = canvas.captureStream(captureFrameRate);
-          for (const track of stream.getVideoTracks()) peer.addTrack(track, stream);
+          for (const track of stream.getVideoTracks()) {
+            track.contentHint = 'motion';
+            const sender = peer.addTrack(track, stream);
+            const parameters = sender.getParameters();
+            parameters.encodings ??= [{}];
+            for (const encoding of parameters.encodings) {
+              encoding.maxBitrate = 2500000;
+              encoding.maxFramerate = captureFrameRate;
+            }
+            parameters.degradationPreference = 'maintain-framerate';
+            await sender.setParameters(parameters).catch(() => {});
+          }
           const answer = await prepareDescription(peer, await peer.createAnswer(), signal);
           await pairing('answer', { code, claim, answer }, signal);
         } catch (error) {

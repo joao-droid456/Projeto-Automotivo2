@@ -70,7 +70,7 @@ export class DrivingSystem {
 
   applyPose() {
     this.car.group.position.set(this.motion.x, 0, this.motion.z);
-    this.car.group.rotation.y = this.motion.heading;
+    this.car.group.rotation.set(0, this.motion.heading, 0);
   }
 
   updateCollider() {

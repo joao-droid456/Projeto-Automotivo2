@@ -10,6 +10,17 @@ import { CollisionSystem } from '../src/core/CollisionSystem.js';
 
 const config = JSON.parse(readFileSync(new URL('../public/data/workshop.json', import.meta.url)));
 
+test('restaurar quaternion após inspeção preserva o rumo completo ao dirigir', () => {
+  const group = new THREE.Group();
+  const expected = new THREE.Quaternion();
+  for (const heading of [2, -2, 3, -3]) {
+    expected.setFromEuler(new THREE.Euler(0, heading, 0));
+    group.quaternion.copy(expected);
+    DrivingSystem.prototype.applyPose.call({ car: { group }, motion: { x: 4, z: 8, heading } });
+    assert.ok(group.quaternion.angleTo(expected) < 1e-7);
+  }
+});
+
 function canvasDocument() {
   return {
     createElement: () => ({
